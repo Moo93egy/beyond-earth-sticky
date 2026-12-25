@@ -33,14 +33,15 @@ ESP-IDF 5.4, nothing else to download:
     idf.py build
     idf.py -p PORT flash
 
-Flashing replaces the firmware that is on the board.
+Flashing replaces the firmware that is on the board. The world has its own partition (`be_world`), so installing the game
+again keeps it. How to submit the game to Seeed's Playground and to bmorcelli's Launcher: `publish/README.md`.
 
 ## Testing without a board
 
     tests/run.sh pictures
 
 runs the rules for hundreds of years, opens worlds saved by older versions, plays the first minutes by touching the real
-screens, looks at every screen of all eras for cut or overlapping text and small targets, and lets a random player loose.
+screens, cuts the power while saving, looks at every screen of all eras for cut or overlapping text and small targets, and lets a random player loose.
 It needs a C compiler; the pictures end up in the directory given.
 
 ## How it is built
@@ -51,6 +52,7 @@ It needs a C compiler; the pictures end up in the directory given.
 | `main/mv_view.c` | which screen is open and what is on it |
 | `main/st_canvas.c`, `st_scene.c`, `st_ui.c` | drawing for e-paper: text and shapes, map and towns in ink, the screens |
 | `main/st_app.c` | the game without the board: clock, touches, pictures |
+| `main/st_slots.c` | two copies of the saved world, safe against power cuts |
 | `main/st_board.cpp`, `main.c` | panel, touch, keys, buzzer, battery, sleep, storage |
 
 The save format is version 7. The loader also accepts versions 4 to 6; the tests open 24 worlds of version 4.

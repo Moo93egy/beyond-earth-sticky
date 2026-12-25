@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "beyond-earth",
+  "name": "Beyond Earth",
+  "group": "community",
+  "catalogSection": "community",
+  "category": "fun",
+  "mode": "flash",
+  "status": "experimental",
+  "summary": "A small civilization on e-paper: grow cities, meet people, face rivals, and leave for Mars.",
+  "description": "Beyond Earth is a civilization game made for the touch e-paper screen. Lead a nation through four eras on a world map: visit towns, decide for the people in them, choose sciences and laws, deal with rivals, and build a colony on Mars. The clock is slow and the last picture stays on the panel while the device sleeps. No account and no network needed; the world is saved on the device.",
+  "author": { "name": "Moo93egy", "url": "https://github.com/Moo93egy" },
+  "origin": { "name": "Beyond Earth for the reTerminal Sticky", "url": "https://github.com/Moo93egy/beyond-earth-sticky" },
+  "source": { "url": "https://github.com/Moo93egy/beyond-earth-sticky", "license": "MIT" },
+  "support": { "url": "https://github.com/Moo93egy/beyond-earth-sticky/issues" },
+  "documentationUrl": "https://github.com/Moo93egy/beyond-earth-sticky#readme",
+  "compatibility": { "devices": ["reterminal-sticky"], "notes": "TODO: revision of the device it was tested on." },
+  "assets": { "preview": "assets/preview.jpg", "previewAlt": "Beyond Earth world map on a reTerminal Sticky" },
+  "tags": ["game", "strategy", "civilization", "touch", "offline", "esp-idf"],
+  "flash": {
+    "versions": [{ "version": "0.1.1", "channel": "experimental", "manifestPath": "firmware/0.1.1/manifest.json" }]
+  }
+}

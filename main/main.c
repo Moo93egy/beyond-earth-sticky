@@ -1,6 +1,8 @@
 // Beyond Earth for the reTerminal Sticky - brings the game (st_app) and the board (st_board) together.
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -10,6 +12,7 @@
 #include "st_app.h"
 #include "st_board.h"
 #include "st_scene.h"
+#include "st_slots.h"
 #include "st_ui.h"
 #include <stdlib.h>
 #include <string.h>
@@ -18,40 +21,56 @@
 static const char TAG[] = "beyond-earth";
 
 /* ---------------- storage ---------------- */
+// The world has a partition of its own. A launcher that installs several firmwares makes that partition too, but shares
+// one small NVS between all of them: a world does not fit there twice, as NVS needs to replace it. NVS only gets the
+// settings, and the world if there is no partition.
 static nvs_handle_t s_nvs;
-static bool s_store;
+static bool s_store, s_own;
+static st_slots_t s_slots;
+
+static bool part_read(void *p, uint32_t at, void *to, size_t n) { return esp_partition_read(p, at, to, n) == ESP_OK; }
+static bool part_write(void *p, uint32_t at, const void *from, size_t n) { return esp_partition_write(p, at, from, n) == ESP_OK; }
+static bool part_erase(void *p, uint32_t at, size_t n) { return esp_partition_erase_range(p, at, n) == ESP_OK; }
 
 static void store_open(void)
 {
+    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "be_world");
+    if (p) s_slots = (st_slots_t){ part_read, part_write, part_erase, (void *)p, p->size };
+    s_own = p && st_slots_room(&s_slots) >= sizeof(be_game_t);
+
+    const esp_partition_t *app = esp_ota_get_running_partition();
+    bool alone = app && app->subtype == ESP_PARTITION_SUBTYPE_APP_FACTORY;     // else NVS holds what is not ours
     esp_err_t e = nvs_flash_init();
-    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {     // left by another firmware
+    if (alone && (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND)) {   // left by another firmware
         nvs_flash_erase();
         e = nvs_flash_init();
     }
     s_store = e == ESP_OK && nvs_open("beyondearth", NVS_READWRITE, &s_nvs) == ESP_OK;
-    if (!s_store) ESP_LOGE(TAG, "no storage: %s", esp_err_to_name(e));
+    ESP_LOGI(TAG, "world in %s, NVS: %s", s_own ? "its partition" : "NVS", esp_err_to_name(e));
 }
 
 static bool world_save(void)
 {
     uint8_t *buf = heap_caps_malloc(sizeof(be_game_t), MALLOC_CAP_SPIRAM);
-    if (!s_store || !buf) { free(buf); return false; }
+    if (!buf) return false;
     size_t n = be_save(&st_game, buf, sizeof(be_game_t));
-    esp_err_t e = nvs_set_blob(s_nvs, "world", buf, n);
-    if (e == ESP_OK) e = nvs_commit(s_nvs);
+    bool ok = s_own ? st_slots_save(&s_slots, buf, n)
+                    : s_store && nvs_set_blob(s_nvs, "world", buf, n) == ESP_OK && nvs_commit(s_nvs) == ESP_OK;
     free(buf);
-    ESP_LOGI(TAG, "world saved, %u bytes: %s", (unsigned)n, esp_err_to_name(e));
-    return e == ESP_OK;
+    ESP_LOGI(TAG, "world of %u bytes: %s", (unsigned)n, ok ? "saved" : "NOT saved");
+    return ok;
 }
 
 static bool world_load(void)
 {
-    size_t n = 0;
-    if (!s_store || nvs_get_blob(s_nvs, "world", NULL, &n) != ESP_OK || !n || n > 2 * sizeof(be_game_t)) return false;
+    size_t n = 2 * sizeof(be_game_t);
     uint8_t *buf = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
-    bool ok = buf && nvs_get_blob(s_nvs, "world", buf, &n) == ESP_OK && be_load(&st_game, buf, n);
+    if (!buf) return false;
+    if (s_own) n = st_slots_load(&s_slots, buf, n);
+    else if (!s_store || nvs_get_blob(s_nvs, "world", buf, &n) != ESP_OK) n = 0;
+    bool ok = n && be_load(&st_game, buf, n);
     free(buf);
-    ESP_LOGI(TAG, "world of %u bytes: %s", (unsigned)n, ok ? "opened" : "not readable");
+    ESP_LOGI(TAG, "world of %u bytes: %s", (unsigned)n, ok ? "opened" : "none or not readable");
     return ok;
 }
 
