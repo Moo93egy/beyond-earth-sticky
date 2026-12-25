@@ -1,0 +1,315 @@
+// Plays the real screens on a PC. A simulated finger touches the 800x480 glass by coordinates, a simulated panel takes
+// half a second for each picture. Every screen is checked for cut or overlapping text and for small touch targets.
+// With a directory as argument it also writes every picture as it leaves for the panel (PGM).
+#include "be_art.h"
+#include "st_app.h"
+#include "st_scene.h"
+#include "st_ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+static uint8_t s_px[ST_CANVAS_BYTES], s_a[ST_SCENE_PLANE_BYTES], s_b[ST_SCENE_PLANE_BYTES], s_base[ST_MAP_W * ST_MAP_H], s_out[ST_GRAY4_BYTES];
+static uint16_t s_work[ST_SCENE_WORK_BYTES / 2];
+static const char *s_dir;
+static int64_t s_now = 1000;
+static uint32_t s_on_glass;
+static bool s_look, s_over;                            // s_over: a box lies over the screen, texts under it are fine
+static char s_where[80];
+
+/* ---------------- looking at the texts ---------------- */
+typedef struct { int x, y, w, h, n; char s[64]; } box_t;
+static box_t s_box[400];
+static int s_boxes;
+static void on_text(int x, int y, int w, int h, const char *s, int n, bool cut)
+{
+    if (!s_look || !n) return;
+    if (cut) { printf("  cut on %s: \"%s\"\n", s_where, s); fails++; return; }
+    if (x < 0 || y < 0 || x + w > ST_W || y + h > ST_H + 2) { printf("  off the glass on %s: \"%.*s\" at %d,%d\n", s_where, n, s, x, y); fails++; }
+    if (s_boxes < 400) { box_t *b = &s_box[s_boxes++]; *b = (box_t){ x, y + 4, w, h - 8, n, "" }; snprintf(b->s, sizeof(b->s), "%.*s", n, s); }
+}
+static uint32_t draw(void) { uint32_t p = st_app_draw(); st_app_shown(p, s_now); s_on_glass = p; return p; }
+static void picture(const char *name, bool grey)
+{
+    static int n;
+    char path[300];
+    if (!s_dir) return;
+    snprintf(path, sizeof(path), "%s/%03d_%s.pgm", s_dir, n++, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) { perror(path); fails++; return; }
+    fprintf(f, "P5\n%d %d\n255\n", ST_W, ST_H);
+    if (grey) st_canvas_to_gray4(s_px, s_out, false); else st_canvas_to_mono(s_px, s_out, false);
+    for (int i = 0; i < ST_W * ST_H; i++) fputc(grey ? (s_out[i / 4] >> (6 - i % 4 * 2) & 3) * 85 : (s_out[i / 8] >> (7 - i % 8) & 1) * 255, f);
+    fclose(f);
+}
+static void look(const char *name)                       // draws and checks one picture
+{
+    extern void (*st_text_hook)(int, int, int, int, const char *, int, bool);
+    snprintf(s_where, sizeof(s_where), "%s", name);
+    st_text_hook = on_text;
+    s_look = true;
+    s_boxes = 0;
+    draw();
+    s_look = false;
+    for (int i = 0; i < s_boxes && !s_over; i++)
+        for (int j = i + 1; j < s_boxes; j++) {
+            const box_t *a = &s_box[i], *b = &s_box[j];
+            if (!strcmp(a->s, b->s) && abs(a->x - b->x) < 5) continue;       // the white edge of a map name
+            if (a->x < b->x + b->w && b->x < a->x + a->w && a->y < b->y + b->h && b->y < a->y + a->h) {
+                printf("  overlap on %s: \"%s\" and \"%s\"\n", name, a->s, b->s);
+                fails++;
+            }
+        }
+}
+static void shot_over(const char *name) { s_over = true; look(name); s_over = false; picture(name, false); }
+static void shot(const char *name) { look(name); picture(name, false); }
+
+/* ---------------- the finger ---------------- */
+static bool drag(int x0, int y0, int x1, int y1) { s_now += 700; return st_app_touch(x0, y0, x1, y1, s_on_glass, s_now); }
+static bool touch(int x, int y) { bool hit = drag(x, y, x, y); draw(); return hit; }
+static mv_view_t s_view;
+static const mv_view_t *view(void) { mv_build(&st_nav, &st_game, &s_view); return &s_view; }
+static bool find_row(const char *text, int *x, int *y)   // looks for a row with this text, on all pages
+{
+    for (int page = 0; page < 12; page++) {
+        s_boxes = 0; s_look = true; draw(); s_look = false;
+        for (int i = 0; i < s_boxes; i++) if (s_box[i].y > 52 && !strncmp(s_box[i].s, text, strlen(text))) { *x = s_box[i].x + 10; *y = s_box[i].y + 5; return true; }
+        st_app_button(ST_BTN_DOWN, s_now += 700);
+    }
+    return false;
+}
+static void touch_text(const char *text)
+{
+    int x, y;
+    if (!find_row(text, &x, &y)) { printf("  \"%s\" is not on the glass\n", text); fails++; return; }
+    touch(x, y);
+}
+static void open_screen(int scr, int arg)
+{
+    st_nav.depth = 1; st_nav.scr[1] = (mv_screen_t)scr; st_nav.arg[1] = (int16_t)arg; st_nav.sel[1] = -1;
+    st_nav.armed_act = 0; st_nav.help_open = false;
+}
+static void check_targets(const char *name)
+{
+    static st_hits_t h;
+    static st_ui_t ui;
+    st_ui_draw(&ui, &st_game, &st_nav, view(), NULL, NULL, &h);
+    for (int i = 0; i < h.n; i++) if (h.hit[i].w < 48 || h.hit[i].h < 48) { printf("  small target %dx%d on %s\n", h.hit[i].w, h.hit[i].h, name); fails++; }
+    CHECK(h.n < ST_HITS);
+}
+static void all_pages(const char *name)
+{
+    char t[80];
+    look(name);
+    check_targets(name);
+    picture(name, false);
+    for (int p = 1; p < 12; p++) {
+        static uint8_t before[ST_CANVAS_BYTES];
+        memcpy(before, s_px, sizeof(before));
+        st_app_button(ST_BTN_DOWN, s_now += 700);
+        snprintf(t, sizeof(t), "%s-%d", name, p + 1);
+        look(t);
+        if (!memcmp(before, s_px, sizeof(before))) return;
+        picture(t, false);
+    }
+}
+
+static void play(int months, bool rich)                  // rich: goes to space as fast as it can, so that there are colonies to look at
+{
+    for (int i = 0; i < months; i++) {
+        const char *why;
+        if (rich) { be_nation_t *us = &st_game.nation[0]; us->gold = 5000; us->metal = 3000; us->fuel = 3000; us->food += 500; us->army += 20; be_act_space(&st_game, &why); }
+        be_step(&st_game);
+        if (st_game.decision) { const char *m; if (!be_act_decide(&st_game, i & 1, &m)) be_act_decide(&st_game, !(i & 1), &m); st_game.decision = 0; }
+        if (st_game.ext.ended == 1) st_game.ext.ended = 2;
+    }
+    st_game.ach_new = 0;
+}
+
+static int colonies;
+static void walk(int era, uint32_t seed, int months)     // every screen of one world
+{
+    char t[64];
+    const char *dir = s_dir;
+    st_app_begin();
+    st_app_start(false, seed, s_now);
+    st_nav.depth = 0;
+    be_init_world(&st_game, seed, era, (int)(seed % BE_MAPK_COUNT), 0);
+    play(months, months > 500);
+    if (st_game.game_over) printf("  (world %d fell in %d)\n", era, st_game.year);
+    st_nav.help_seen = ~0u;
+#define N(s) (snprintf(t, sizeof(t), "e%d-%s", era, s), t)
+    st_nav.depth = 0; shot(N("map")); check_targets(t);
+    for (int i = 0; i < BE_CITIES; i++) if (st_game.city[i].used) { st_nav.sel[0] = (int16_t)i; look(N("map-city")); }
+    picture(t, false);
+    for (int i = 0; i < BE_CITIES; i++) {
+        if (!st_game.city[i].used) continue;
+        bool ours = st_game.city[i].owner == BE_PLAYER;
+        if (ours) s_dir = dir;
+        open_screen(MV_TOWN, i); shot(N(st_game.city[i].site != BE_SITE_EARTH ? "colony" : "town"));
+        colonies += st_game.city[i].site != BE_SITE_EARTH; check_targets(t);
+        int16_t res[BE_CITIZENS];
+        int n = mv_residents(&st_game, i, res, BE_CITIZENS);
+        for (int k = 0; k < n; k++) { st_nav.sel[1] = res[k]; look(N("town-person")); if (!k) { picture(t, false); check_targets(t); } }
+        open_screen(MV_CITY_MENU, i); all_pages(N("orders"));
+        if (ours && st_game.city[i].site == BE_SITE_EARTH) { open_screen(MV_BUILD, i); all_pages(N("build")); open_screen(MV_WORKS, i); all_pages(N("works")); }
+        if (st_game.city[i].site != BE_SITE_EARTH) { open_screen(MV_COLONY, i); all_pages(N("colony-orders")); open_screen(MV_SETTLERS, i); all_pages(N("settlers")); }
+        s_dir = NULL;
+    }
+    for (int i = 0, seen = 0; i < BE_CITIZENS; i++) {
+        if (!st_game.cit[i].used) continue;
+        s_dir = seen++ < 1 ? dir : NULL;
+        open_screen(MV_PERSON_MENU, i); all_pages(N("person"));
+        open_screen(MV_PERSON_DECIDE, i); all_pages(N("person-decide"));
+    }
+    s_dir = dir;
+    for (int k = 0; k < 4; k++) { open_screen(MV_REALM, k); snprintf(t, sizeof(t), "e%d-realm%d", era, k); all_pages(t); }
+    for (int k = 0; k < 4; k++) { open_screen(MV_CHART, k); snprintf(t, sizeof(t), "e%d-chart%d", era, k); shot(t); }
+    for (int k = 1; k < BE_NATIONS; k++) { open_screen(MV_RIVAL, k); all_pages(N("rival")); }
+    static const struct { int scr; const char *name; } more[] = { { MV_CHRONICLE, "chronicle" }, { MV_ACHIEVEMENTS, "achievements" },
+        { MV_RESEARCH, "research" }, { MV_LAWS, "laws" }, { MV_FAMILIES, "families" }, { MV_HEROES, "heroes" }, { MV_SETTINGS, "settings" },
+        { MV_HELP, "help" }, { MV_RUNS, "runs" }, { MV_CONFIRM_NEW, "new" } };
+    for (size_t k = 0; k < sizeof(more) / sizeof(more[0]); k++) { open_screen(more[k].scr, 0); all_pages(N(more[k].name)); }
+    for (int d = 1; d < 32; d++) {                       // all questions
+        st_nav.depth = 0;
+        st_game.decision = (uint8_t)d;
+        st_game.d_a = 0; st_game.d_b = 1;
+        if (!be_decision_option(&st_game, 0)[0]) continue;
+        snprintf(t, sizeof(t), "e%d-decision%d", era, d);
+        look(t);
+        if (d < 5) { check_targets(t); picture(t, false); }
+    }
+    st_game.decision = 0;
+}
+
+static void first_minutes(void)
+{
+    /* the first minutes, touched as a player would */
+    st_app_begin();
+    st_app_start(false, 5, s_now);
+    st_ui_splash(&st_game, false); picture("splash", true);
+    CHECK(view()->screen == MV_CONFIRM_NEW);
+    CHECK(st_app_tick(s_now));
+    shot("first-run");
+    touch_text("Begin this world");
+    CHECK(view()->screen == MV_WORLD && st_nav.help_open && st_wants.save);
+    st_wants.save = false;
+    s_now += 6000; st_app_tick(s_now); draw();
+    shot_over("map-help");
+    touch(400, 240); CHECK(!st_nav.help_open);
+    shot("map");
+    uint32_t m0 = st_game.months;
+    for (int i = 0; i < 40; i++) { s_now += 500; if (st_app_tick(s_now)) draw(); }
+    CHECK(st_game.months - m0 >= 3 && st_game.months - m0 <= 4);      // slow: a month a picture, one each 5 s
+    touch(660, 25); CHECK(st_nav.speed == 2);
+    m0 = st_game.months;
+    for (int i = 0; i < 42; i++) { s_now += 500; st_game.decision = 0; if (st_app_tick(s_now)) draw(); }
+    CHECK(st_game.months - m0 >= 9 && st_game.months - m0 <= 12);
+    int home = -1, x, y;
+    for (int i = 0; i < BE_CITIES && home < 0; i++) if (st_game.city[i].used && st_game.city[i].owner == BE_PLAYER) home = i;
+    st_scene_map_city(&st_game, home, &x, &y);
+    touch(x, y + 52); CHECK(st_nav.sel[0] == home);
+    touch(x, y + 52); CHECK(view()->screen == MV_TOWN && st_nav.help_open);
+    touch(10, 10); CHECK(view()->screen == MV_TOWN && !st_nav.help_open);
+    shot("town");
+    int who = -1;
+    for (int i = 0; i < BE_CITIZENS && who < 0; i++) if (mv_person_pos(i, &x, &y)) who = i;
+    CHECK(who >= 0);
+    touch(x * 2, 52 + y * 2 - 8); CHECK(view()->focus >= 0);
+    int was = view()->focus;
+    drag(500, 200, 200, 210); draw(); CHECK(view()->focus != was);
+    touch(735, 420); CHECK(view()->screen == MV_PERSON_MENU);
+    m0 = st_game.months;
+    for (int i = 0; i < 40; i++) { s_now += 500; if (st_app_tick(s_now)) draw(); }
+    CHECK(st_game.months == m0);                         // a menu stops the clock
+    touch(100, 200); CHECK(view()->screen == MV_TOWN);
+    touch(30, 20); CHECK(view()->screen == MV_WORLD);
+    st_app_button(ST_BTN_AI, s_now += 700); CHECK(st_nav.speed == 0);
+    draw();
+    st_app_button(ST_BTN_AI, s_now += 700); CHECK(st_nav.speed == 2);
+    st_nav.sel[0] = -1;
+    draw();
+    touch(680, 440); CHECK(view()->screen == MV_REALM);
+    shot("realm");
+    /* two hurried taps must not start a war: the second one came before the question was on the glass */
+    open_screen(MV_RIVAL, 1);
+    if (find_row("Declare war", &x, &y)) {
+        uint32_t seen = s_on_glass;
+        CHECK(st_app_touch(x, y, x, y, seen, s_now += 300));
+        st_app_draw();                                   // on its way to the panel
+        st_app_touch(x, y, x, y, seen, s_now += 150);
+        CHECK(!(st_game.nation[0].war & 2));
+        shot("war-question");
+        CHECK(find_row("Declare war", &x, &y));
+        touch(x, y);
+        CHECK(st_game.nation[0].war & 2);
+        shot_over("war");
+    } else CHECK(!"no war row");
+    /* sleep */
+    st_nav.depth = 0; st_nav.help_open = false; st_game.decision = 0;
+    st_ui_sleep(&st_game, &st_nav); picture("sleep", true);
+    st_app_rested(65);
+    CHECK(st_app_tick(s_now)); shot_over("rested");
+    touch(400, 300);
+    shot("after-rest");
+}
+
+static void every_screen(void)
+{
+    const char *dir = s_dir;
+    /* every screen of all four eras, young and old worlds */
+    for (int era = 0; era < BE_ERA_COUNT; era++) { s_dir = era < 2 ? dir : NULL; walk(era, 5 + (uint32_t)era * 7, 700); }
+    s_dir = NULL;
+    for (int era = 0; era < BE_ERA_COUNT; era++) { walk(era, 105 + (uint32_t)era, 120); walk(era, 205 + (uint32_t)era, 1500); }
+    s_dir = dir;
+    CHECK(colonies >= 8);
+    st_nav.depth = 0; st_game.game_over = 0; st_game.ext.ended = 1; st_game.ext2.ending = 1; mv_check_run(&st_nav, &st_game); shot("ending");
+    st_game.ext.ended = 2; st_game.game_over = 1; mv_check_run(&st_nav, &st_game); shot("gameover");
+}
+
+static void random_player(void)
+{
+    /* a player who touches everything, everywhere */
+    srand(7);
+    int late = 0;
+    int screens[MV_SCREEN_COUNT] = { 0 };
+    st_app_begin(); st_app_start(false, 99, s_now); draw();
+    for (int i = 0; i < 6000; i++) {
+        int px = rand() % ST_W, py = rand() % ST_H;
+        for (int k = 0; k < 9 && i % 5 && (py < 54 || !st_app_target(px, py, s_on_glass) || (px < 392 && view()->scene_menu)); k++) { px = rand() % ST_W; py = rand() % ST_H; }
+        s_now += rand() % 5 ? rand() % 900 : 5000 + rand() % 6000;
+        if (rand() % 20 == 0) st_app_button((st_button_t)(rand() % 3), s_now);
+        else if (rand() % 9 == 0) st_app_touch(30, 20, 30, 20, s_on_glass, s_now);
+        else st_app_touch(px, py, rand() % 12 ? px : rand() % ST_W, py, s_on_glass - (rand() % 8 == 0), s_now);
+        if (st_wants.sleep) { st_wants.sleep = false; st_app_rested((uint32_t)rand() % 300); }
+        if (st_app_tick(s_now) && rand() % 4) draw();
+        CHECK(st_game.year < 3000 && st_nav.depth < MV_DEPTH);
+        int s = view()->screen;
+        if (s >= 0 && s < MV_SCREEN_COUNT) screens[s]++;
+        if (st_game.year > late) late = st_game.year;
+    }
+    int seen = 0;
+    for (int i = 0; i < MV_SCREEN_COUNT; i++) seen += screens[i] > 0;
+    printf("random player: %d of %d screens, year %d\n", seen, MV_SCREEN_COUNT, late);
+    for (int i = 0; i < MV_SCREEN_COUNT; i++) printf("%d ", screens[i]);
+    printf("\n");
+    CHECK(seen > 15);
+}
+
+// what: play, screens, random; then a directory for the pictures
+int main(int argc, char **argv)
+{
+    const char *what = argc > 1 ? argv[1] : "play";
+    s_dir = argc > 2 ? argv[2] : NULL;
+    st_canvas_use(s_px);
+    st_scene_init(s_work, s_a, s_b, s_base);
+    if (!strcmp(what, "play")) first_minutes();
+    else if (!strcmp(what, "screens")) every_screen();
+    else random_player();
+    if (fails) printf("%d problems\n", fails);
+    else printf("ui tests passed: %s\n", what);
+    return fails != 0;
+}

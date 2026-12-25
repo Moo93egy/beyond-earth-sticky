@@ -1,0 +1,391 @@
+// Beyond Earth for the reTerminal Sticky - the pictures. Original code and art, MIT licence.
+// Towns are painted by game/ in colour and turned into ink here; the world map is drawn as an ink map of its own,
+// because a small colour map full of texture does not survive the way to black and white.
+#include "st_scene.h"
+#include "be_art.h"
+#include "be_paint.h"
+#include <stdio.h>
+#include <string.h>
+
+static uint16_t *s_work;
+static uint8_t *s_a, *s_b, *s_base;
+static uint32_t s_base_id;                         // the world and the borders the base map was drawn for
+
+void st_scene_init(uint16_t *work, uint8_t *plane_a, uint8_t *plane_b, uint8_t *map_base)
+{
+    s_work = work;
+    s_a = plane_a;
+    s_b = plane_b;
+    s_base = map_base;
+    s_base_id = 0;
+}
+
+uint32_t st_scene_day(uint32_t step)
+{
+    // the scenes run through a day in 108 s; these 12 moments of it lie in the full light of the whole map
+    return (step / 12 + 1) * 108000u + 7000u + step % 12 * 1310u;
+}
+
+/* ---------------- the world as an ink map ---------------- */
+static uint8_t s_tile[BE_MAP_H][BE_MAP_W];
+static int8_t s_own[BE_MAP_H][BE_MAP_W];
+
+static bool land_tile(int x, int y)
+{
+    x = p_clamp(x, 0, BE_MAP_W - 1);
+    y = p_clamp(y, 0, BE_MAP_H - 1);
+    return s_tile[y][x] >= BE_TER_PLAIN;
+}
+
+static void owners(const be_game_t *g)              // the nearest city within five tiles, as on the colour map
+{
+    for (int y = 0; y < BE_MAP_H; y++)
+        for (int x = 0; x < BE_MAP_W; x++) {
+            int best = -1, bd = 26;
+            for (int i = 0; i < BE_CITIES; i++) {
+                const be_city_t *c = &g->city[i];
+                if (!c->used || c->site != BE_SITE_EARTH) continue;
+                int dx = c->x - x, dy = c->y - y, d = dx * dx + dy * dy;
+                if (d < bd) { bd = d; best = c->owner; }
+            }
+            s_own[y][x] = (int8_t)best;
+        }
+}
+
+static inline void ink(int x, int y, int grey)
+{
+    if ((unsigned)x < ST_MAP_W && (unsigned)y < ST_MAP_H) s_base[y * ST_MAP_W + x] = (uint8_t)grey;
+}
+static void peak(int x, int y, int w, int h, bool snow)            // x: middle, y: foot
+{
+    for (int j = 0; j < h; j++) {
+        int half = w * (h - j) / (2 * h);
+        for (int i = -half; i <= half; i++) {
+            bool side = i > half / 5 - ((j * 7) & 3), cap = snow && j > h * 3 / 5;
+            ink(x + i, y - j, i <= -half + 1 || i >= half - 1 ? 0 : side && !cap ? 70 : 255);
+        }
+    }
+}
+static void tree(int x, int y, bool pine)
+{
+    if (pine) {
+        for (int j = 0; j < 9; j++) for (int i = -(9 - j) / 2; i <= (9 - j) / 2; i++) ink(x + i, y - 2 - j, 0);
+        ink(x, y, 0); ink(x, y - 1, 0);
+        return;
+    }
+    for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) if (i * i + j * j <= 11) ink(x + i, y - 6 + j, i * i + j * j > 5 || i > 0 ? 0 : 255);
+    ink(x, y - 2, 0); ink(x, y - 1, 0); ink(x, y, 0);
+}
+
+static void base_map(const be_game_t *g)
+{
+    enum { T = ST_MAP_TILE };
+    uint8_t *land = s_a, *off = s_b;
+    for (int y = 0; y < BE_MAP_H; y++) for (int x = 0; x < BE_MAP_W; x++) s_tile[y][x] = (uint8_t)be_terrain(g, x, y);
+    for (int y = 0; y < ST_MAP_H; y++)
+        for (int x = 0; x < ST_MAP_W; x++) {
+            int ax = x + T / 2, ay = y + T / 2, tx = ax / T - 1, ty = ay / T - 1, fx = ax % T, fy = ay % T;
+#define LAND(i, j) (land_tile(i, j) ? 256 : 0)
+            int l = ((LAND(tx, ty) * (T - fx) + LAND(tx + 1, ty) * fx) * (T - fy) + (LAND(tx, ty + 1) * (T - fx) + LAND(tx + 1, ty + 1) * fx) * fy) / (T * T);
+#undef LAND
+            if (l > 30) l += (p_noise(x + 11, y) - 128) * 3 / 4 + (p_noise(x * 2, y * 2 + 7) - 128) / 4;
+            land[y * ST_MAP_W + x] = l >= 118;
+        }
+    // distance to the shore, up to 30, in two passes
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = 0; k < ST_MAP_W * ST_MAP_H; k++) {
+            int i = pass ? ST_MAP_W * ST_MAP_H - 1 - k : k, x = i % ST_MAP_W, y = i / ST_MAP_W, step = pass ? 1 : -1;
+            int d = pass ? off[i] : 30, nx = x + step, ny = y + step;
+            if (nx >= 0 && nx < ST_MAP_W) d = land[i + step] != land[i] ? 1 : p_min(d, off[i + step] + 1);
+            if (ny >= 0 && ny < ST_MAP_H) d = land[i + step * ST_MAP_W] != land[i] ? 1 : p_min(d, off[i + step * ST_MAP_W] + 1);
+            off[i] = (uint8_t)d;
+        }
+    for (int y = 0; y < ST_MAP_H; y++)
+        for (int x = 0; x < ST_MAP_W; x++) {
+            int i = y * ST_MAP_W + x, d = off[i], v;
+            if (!land[i]) v = d <= 2 ? 0 : d == 8 || d == 15 ? 60 : d < 24 ? 235 : 205;      // coast line and waves around it
+            else {
+                int o = s_own[y / T][x / T];
+                v = o == 0 || d < 3 ? 255 : o < 0 ? 240 : 214;                                // our land is white paper
+                // a dotted line where one nation ends and the next begins
+                int o2 = x + 1 < ST_MAP_W ? s_own[y / T][(x + 1) / T] : o, o3 = y + 1 < ST_MAP_H ? s_own[(y + 1) / T][x / T] : o;
+                if (o >= 0 && ((o2 >= 0 && o2 != o && y % 8 < 5) || (o3 >= 0 && o3 != o && x % 8 < 5))) v = 0;
+            }
+            s_base[i] = (uint8_t)v;
+        }
+    // hills, woods and deserts as small signs, away from the coast and the cities
+    for (int ty = 0; ty < BE_MAP_H; ty++)
+        for (int tx = 0; tx < BE_MAP_W; tx++) {
+            uint32_t h = p_hash((uint32_t)tx, (uint32_t)ty, g->map_seed);
+            int cx = tx * T + T / 2, cy = ty * T + T / 2, t = s_tile[ty][tx];
+            bool city = false;
+            for (int i = 0; i < BE_CITIES; i++) {
+                const be_city_t *c = &g->city[i];
+                if (c->used && c->site == BE_SITE_EARTH && c->x == tx && (c->y == ty || c->y == ty - 1)) city = true;
+            }
+            if (city || !land[cy * ST_MAP_W + cx] || off[cy * ST_MAP_W + cx] < 6) continue;
+            int jx = (int)(h % 5) - 2, jy = (int)(h >> 4) % 5 - 2;
+            if (t == BE_TER_HILL) {
+                peak(cx + 5 + jx, cy + 6 + jy, 14, 10, false);
+                peak(cx - 3 + jx, cy + 8 + jy, 18, 15 + (int)(h >> 8 & 3), true);
+            } else if (t == BE_TER_FOREST) {
+                for (int k = 0; k < 3; k++) tree(cx - 6 + k * 6 + (int)(h >> (8 + k * 3) & 1), cy + (k == 1 ? 8 : 3) + jy, (h >> 20) % 3 == 0);
+            } else if (t == BE_TER_DESERT) {
+                for (int k = 0; k < 5; k++) { int q = (int)(p_hash(h, (uint32_t)k, 3) % 256); ink(cx - 8 + (q & 15), cy - 8 + (q >> 4), 0); }
+            } else if (t == BE_TER_SNOW) {
+                for (int k = 0; k < 2; k++) {
+                    int q = (int)(p_hash(h, (uint32_t)k, 5) % 256), x = cx - 6 + (q & 15) * 3 / 4, y = cy - 6 + (q >> 4) * 3 / 4;
+                    for (int j = -2; j <= 2; j++) { ink(x + j, y, 0); ink(x, y + j, 0); }
+                }
+            } else if (h % 7 == 0) {
+                for (int j = 0; j < 3; j++) { ink(cx + jx - 3 + j * 3, cy + jy, 0); ink(cx + jx - 3 + j * 3, cy + jy - 1 - (j == 1), 0); }    // grass
+            }
+        }
+}
+
+void st_scene_map_city(const be_game_t *g, int city, int *x, int *y)
+{
+    const be_city_t *c = &g->city[city];
+    if (c->site == BE_SITE_EARTH) { *x = c->x * ST_MAP_TILE + 9; *y = c->y * ST_MAP_TILE + 9; }
+    else { *x = ST_MAP_W - 26; *y = c->site == BE_SITE_MOON ? 26 : 72; }
+}
+
+void st_scene_marker(int cx, int cy, int r, int n)
+{
+    for (int pass = 0; pass < 2; pass++) {               // a white edge, then the sign: ours is solid, rivals are open
+        int q = pass ? r : r + 2, c = pass ? ST_BLACK : ST_WHITE;
+        for (int k = 0; k < (n == 0 ? 1 : 2); k++, q -= 3, c = ST_WHITE) {
+            if (n == 0) st_disc(cx, cy, q, c);
+            else if (n == 1) st_fill(cx - q, cy - q, q * 2 + 1, q * 2 + 1, c);
+            else if (n == 2) { int e = k ? 1 : 0; st_triangle(cx, cy - q - 1 + e, cx - q - 1, cy + q - e, cx + q + 1, cy + q - e, c); }
+            else { st_triangle(cx - q - 2, cy, cx, cy - q - 2, cx + q + 2, cy, c); st_triangle(cx - q - 2, cy, cx, cy + q + 2, cx + q + 2, cy, c); }
+        }
+    }
+}
+
+typedef struct { int x, y, w, h; } area_t;
+static bool overlap(const area_t *a, const area_t *b) { return a->x < b->x + b->w && b->x < a->x + a->w && a->y < b->y + b->h && b->y < a->y + a->h; }
+
+static void swords(int x, int y)
+{
+    st_disc(x, y, 9, ST_WHITE);
+    st_line(x - 6, y - 6, x + 6, y + 6, 2, ST_BLACK);
+    st_line(x + 6, y - 6, x - 6, y + 6, 2, ST_BLACK);
+    st_line(x - 6, y + 2, x - 2, y + 6, 2, ST_BLACK);
+    st_line(x + 6, y + 2, x + 2, y + 6, 2, ST_BLACK);
+}
+
+void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
+{
+    uint8_t *px = st_canvas_pixels();
+    uint32_t id = 2166136261u ^ g->map_seed ^ (uint32_t)g->map_kind << 8;
+    for (int i = 0; i < BE_CITIES; i++) {
+        const be_city_t *c = &g->city[i];
+        id = (id ^ (c->used && c->site == BE_SITE_EARTH ? (uint32_t)(1 + c->owner + c->x * 4 + c->y * 128) : 0)) * 16777619u;
+    }
+    if (id != s_base_id) { owners(g); base_map(g); s_base_id = id; }
+    for (int j = 0; j < ST_MAP_H; j++) memcpy(&px[(y + j) * ST_W + x], &s_base[j * ST_MAP_W], ST_MAP_W);
+
+    // a ship that sails on with every picture
+    int sx = (int)(ms / 1310 * 23 % (ST_MAP_W + 60)) - 30, sy = ST_MAP_H - 14;
+    if (sx > 14 && sx < ST_MAP_W - 14) {
+        st_fill(x + sx - 14, y + sy - 14, 28, 22, 225);
+        st_fill(x + sx - 9, y + sy, 18, 2, 0); st_fill(x + sx - 7, y + sy + 2, 14, 2, 0);
+        st_line(x + sx, y + sy - 12, x + sx, y + sy, 1, 0);
+        st_triangle(x + sx + 2, y + sy - 12, x + sx + 2, y + sy - 2, x + sx + 9, y + sy - 2, 0);
+    }
+    // Moon and Mars, once somebody of ours lives there
+    for (int i = 0; i < BE_CITIES; i++) {
+        if (!g->city[i].used || g->city[i].site == BE_SITE_EARTH) continue;
+        int cx, cy, r = 17;
+        st_scene_map_city(g, i, &cx, &cy);
+        st_disc(x + cx, y + cy, r + 3, ST_WHITE);
+        st_disc(x + cx, y + cy, r, ST_BLACK);
+        st_disc(x + cx, y + cy, r - 2, g->city[i].site == BE_SITE_MOON ? 250 : 165);
+        if (g->city[i].site == BE_SITE_MOON) { st_disc(x + cx - 6, y + cy - 5, 3, 170); st_disc(x + cx + 6, y + cy + 6, 4, 170); }
+        st_scene_marker(x + cx, y + cy, 5, g->city[i].owner);
+    }
+    // armies on the march
+    for (int k = 0; k < BE_BATTLES; k++) {
+        const be_battle_t *b = &g->ext.battle[k];
+        if (!b->months || !g->city[b->from].used || !g->city[b->to].used) continue;
+        int x0, y0, x1, y1;
+        st_scene_map_city(g, b->from, &x0, &y0);
+        st_scene_map_city(g, b->to, &x1, &y1);
+        for (int s = 0; s <= 20; s++) {
+            int ax = x + x0 + (x1 - x0) * s / 20, ay = y + y0 + (y1 - y0) * s / 20;
+            st_disc(ax, ay, 4, ST_WHITE);
+        }
+        for (int s = 0; s <= 20; s++) st_disc(x + x0 + (x1 - x0) * s / 20, y + y0 + (y1 - y0) * s / 20, 2, ST_BLACK);
+    }
+    // cities, then their names: the picked one first, ours, the others; a name that finds no room is left out
+    area_t taken[BE_CITIES * 2];
+    int n = 0;
+    for (int i = 0; i < BE_CITIES; i++) {
+        const be_city_t *c = &g->city[i];
+        int cx, cy;
+        if (!c->used) continue;
+        st_scene_map_city(g, i, &cx, &cy);
+        int r = c->pop > 4000 ? 8 : c->pop > 1800 ? 7 : 6;
+        if (c->site == BE_SITE_EARTH) st_scene_marker(x + cx, y + cy, r, c->owner);
+        if (c->site != BE_SITE_EARTH) r = 21;
+        taken[n++] = (area_t){ cx - r - 2, cy - r - 2, r * 2 + 4, r * 2 + 4 };
+        if (g->ext.burn[i] && c->site == BE_SITE_EARTH) {       // flames over a beaten city
+            for (int f = -1; f <= 1; f++) st_triangle(x + cx + f * 6 - 4, y + cy - r - 1, x + cx + f * 6 + 4, y + cy - r - 1, x + cx + f * 6 + 1, y + cy - r - (f ? 10 : 15), ST_BLACK);
+        }
+    }
+    for (int k = 0; k < BE_BATTLES; k++) {
+        const be_battle_t *b = &g->ext.battle[k];
+        if (!b->months || !g->city[b->from].used || !g->city[b->to].used) continue;
+        int cx, cy;
+        st_scene_map_city(g, b->to, &cx, &cy);
+        swords(x + p_clamp(cx + 17, 10, ST_MAP_W - 10), y + p_clamp(cy - 12, 10, ST_MAP_H - 10));
+    }
+    for (int pass = 0; pass < 3; pass++)
+        for (int i = 0; i < BE_CITIES; i++) {
+            const be_city_t *c = &g->city[i];
+            if (!c->used || pass != (i == sel ? 0 : c->owner == BE_PLAYER ? 1 : 2)) continue;
+            const st_font_t *f = c->owner == BE_PLAYER || i == sel ? &st_font_small_bold : &st_font_small;
+            char name[BE_NAME + 8];
+            snprintf(name, sizeof(name), "%s", c->name);
+            be_era_text(g->era, name, sizeof(name));
+            int cx, cy, w = st_text_width(f, name);
+            st_scene_map_city(g, i, &cx, &cy);
+            int far = c->site == BE_SITE_EARTH ? i == sel ? 16 : 10 : 28;      // from the middle of the sign, or of its frame
+            const area_t spot[4] = { { cx - w / 2, cy + far, w, 17 }, { cx - w / 2, cy - far - 17, w, 17 }, { cx + far + 2, cy - 9, w, 17 }, { cx - far - 2 - w, cy - 9, w, 17 } };
+            for (int s = 0; s < 4; s++) {
+                area_t a = spot[s];
+                a.x = p_clamp(a.x, 3, ST_MAP_W - 3 - w);
+                bool free = a.y >= 1 && a.y + a.h < ST_MAP_H - 1;
+                for (int k = 0; k < n && free; k++) free = !overlap(&a, &taken[k]);
+                if (!free && !(i == sel && s == 0 && a.y + a.h < ST_MAP_H)) continue;
+                st_text_halo(x + a.x, y + a.y - 2, f, name);
+                a.x -= 4; a.w += 8;
+                taken[n++] = a;
+                break;
+            }
+        }
+    if (sel >= 0 && g->city[sel].used) {
+        int cx, cy;
+        st_scene_map_city(g, sel, &cx, &cy);
+        int r = g->city[sel].site == BE_SITE_EARTH ? 13 : 21;
+        st_box(x + cx - r - 2, y + cy - r - 2, 2 * r + 5, 2 * r + 5, 4, 2, ST_WHITE);
+        st_box(x + cx - r, y + cy - r, 2 * r + 1, 2 * r + 1, 4, 3, ST_BLACK);
+    }
+}
+
+/* ---------------- towns ---------------- */
+static int curve(int l)
+{
+    static const int16_t at[7] = { 0, 45, 90, 130, 165, 200, 255 }, to[7] = { 0, 25, 95, 165, 215, 250, 255 };
+    int k = 0;
+    while (k < 5 && l >= at[k + 1]) k++;
+    return to[k] + (to[k + 1] - to[k]) * (l - at[k]) / (at[k + 1] - at[k]);
+}
+static int grass(int l) { return l < 50 ? l * 4 / 5 : l < 80 ? 40 + (l - 50) * 80 / 30 : l < 105 ? 120 + (l - 80) * 112 / 25 : p_min(232 + (l - 105) / 2, 250); }
+
+static void person_seen(int citizen, int x, int y) { mv_person_drawn(citizen, x, y); }
+
+// a small person in ink, x, y: feet
+static void figure(int x, int y, bool kid, bool ours)
+{
+    int h = kid ? 15 : 21;
+    st_round(x - 7, y - h - 2, 15, h + 4, 5, ST_WHITE);
+    st_disc(x, y - h + 4, 4, ST_BLACK);
+    st_disc(x, y - h + 4, 2, ST_WHITE);
+    st_round(x - 4, y - h + 9, 9, h - 14, 2, ST_BLACK);
+    if (!ours) st_fill(x - 2, y - h + 11, 5, h - 17, ST_WHITE);
+    st_fill(x - 4, y - 6, 3, 6, ST_BLACK);
+    st_fill(x + 2, y - 6, 3, 6, ST_BLACK);
+}
+
+void st_scene_town(int x, int y, int w, int crop, const be_game_t *g, int city, int focus, uint32_t ms, bool fine)
+{
+    enum { W = ST_TOWN_W, H = ST_TOWN_H, R = 4 };
+    // The town is wider than one picture of the game: paint its two ends and put them together. Both ends show the
+    // same moment, and only the sky moves with the view.
+    art_person_hook = person_seen;
+    mv_people_begin(city, 0);
+    for (int end = 0; end < 2; end++) {
+        art_town(s_work, g, city, -1, ms, end ? ART_TOWN_W - ART_W : 0);
+        int from = end ? ART_OUT_W : 0, shift = end ? W - ART_OUT_W : 0;
+        for (int j = 0; j < H; j++)
+            for (int i = from; i < (end ? W : ART_OUT_W); i++) {
+                uint16_t c = s_work[j * ART_OUT_W + i - shift];
+                int r = (c >> 11) * 255 / 31, gr = (c >> 5 & 63) * 255 / 63, b = (c & 31) * 255 / 31, l = (r * 77 + gr * 150 + b * 29) >> 8;
+                // the colour decides what a pixel becomes: grass and sky turn into paper, the rest keeps its weight
+                bool green = gr > r + 8 && gr > b + 8, sky = j < 92 && b > r + 25 && l > 95;
+                s_a[j * W + i] = (uint8_t)l;
+                s_b[j * W + i] = (uint8_t)(fine ? p_min(l * 3 / 2 + 20, 255) : green ? grass(l) : sky ? 250 : curve(l));
+            }
+    }
+    mv_people_end();
+    // edges: what is darker than its surroundings gets more ink. One box blur, rows summed as they come.
+    static uint16_t col[ST_TOWN_W];
+    uint8_t *px = st_canvas_pixels();
+    memset(col, 0, sizeof(col));
+    for (int j = -R; j <= R; j++) for (int i = 0; i < W; i++) col[i] = (uint16_t)(col[i] + s_a[p_clamp(j, 0, H - 1) * W + i]);
+    for (int j = 0; j < H; j++) {
+        int sum = 0;
+        for (int i = -R; i <= R; i++) sum += col[p_clamp(i, 0, W - 1)];
+        for (int i = 0; i < W; i++) {
+            int d = s_a[j * W + i] - sum / ((2 * R + 1) * (2 * R + 1));
+            if (i >= crop && i < crop + w) px[(y + j) * ST_W + x + i - crop] = (uint8_t)p_clamp(s_b[j * W + i] + d * (fine ? 1 : 2), 0, 255);
+            sum += col[p_min(i + R + 1, W - 1)] - col[p_max(i - R, 0)];
+        }
+        const uint8_t *in = &s_a[p_min(j + R + 1, H - 1) * W], *out = &s_a[p_max(j - R, 0) * W];
+        for (int i = 0; i < W; i++) col[i] = (uint16_t)(col[i] + in[i] - out[i]);
+    }
+    // the people one can meet
+    int fx = -1, fy = 0;
+    for (int i = 0; i < BE_CITIZENS; i++) {
+        int ax, ay;
+        if (!mv_person_pos(i, &ax, &ay)) continue;
+        int sx = ax * 2 - crop, sy = ay * 2 + 2;
+        if (sx < 8 || sx > w - 8) continue;
+        if (i == focus) { fx = sx; fy = sy; }
+        else if (!fine) figure(x + sx, y + sy, g->cit[i].age < 16, g->city[city].owner == BE_PLAYER);
+    }
+    if (fx >= 0) {                                       // the chosen one stands in front, with an arrow and a name
+        const be_citizen_t *p = &g->cit[focus];
+        figure(x + fx, y + fy, p->age < 16, g->city[city].owner == BE_PLAYER);
+        int tw = st_text_width(&st_font_small_bold, p->first) + 12, top = fy - 56, tx = p_clamp(fx - tw / 2, 2, w - tw - 2);
+        st_round(x + tx - 2, y + top - 2, tw + 4, 26, 5, ST_WHITE);
+        st_round(x + tx, y + top, tw, 22, 4, ST_BLACK);
+        st_text(x + tx + 6, y + top + 1, &st_font_small_bold, p->first, ST_WHITE);
+        st_triangle(x + fx - 7, y + top + 22, x + fx + 7, y + top + 22, x + fx, y + top + 31, ST_BLACK);
+    }
+}
+
+void st_scene_face(int x, int y, const be_game_t *g, int citizen)
+{
+    uint8_t *px = st_canvas_pixels();
+    art_face(s_work, g, citizen, 1000);
+    for (int j = 0; j < ART_FACE * 2; j++)
+        for (int i = 0; i < ART_FACE * 2; i++) {
+            uint16_t c = s_work[j / 2 * ART_FACE + i / 2];
+            int l = ((c >> 11) * 255 / 31 * 77 + (c >> 5 & 63) * 255 / 63 * 150 + (c & 31) * 255 / 31 * 29) >> 8;
+            px[(y + j) * ST_W + x + i] = (uint8_t)curve(p_min(l * 9 / 8, 255));
+        }
+    st_box(x - 1, y - 1, ART_FACE * 2 + 2, ART_FACE * 2 + 2, 0, 2, ST_BLACK);
+}
+
+void st_scene_title(void)
+{
+    enum { OUT_H = TITLE_H * ST_W / TITLE_W };           // 425
+    uint8_t *px = st_canvas_pixels();
+    art_title(s_work, 5000);
+    for (int i = 0; i < TITLE_W * TITLE_H; i++) {
+        uint16_t c = s_work[i];
+        s_a[i] = (uint8_t)(((c >> 11) * 255 / 31 * 77 + (c >> 5 & 63) * 255 / 63 * 150 + (c & 31) * 255 / 31 * 29) >> 8);
+    }
+    st_fill(0, 0, ST_W, ST_H, ST_BLACK);
+    for (int y = 0; y < OUT_H; y++)
+        for (int x = 0; x < ST_W; x++) {                 // 5/3 the size, smooth
+            int u = x * (TITLE_W - 1) * 256 / (ST_W - 1), v = y * (TITLE_H - 1) * 256 / (OUT_H - 1), a = u & 255, b = v & 255;
+            const uint8_t *p = &s_a[(v >> 8) * TITLE_W + (u >> 8)];
+            int r = u >> 8 < TITLE_W - 1, d = v >> 8 < TITLE_H - 1 ? TITLE_W : 0;
+            int l = ((p[0] * (256 - a) + p[r] * a) * (256 - b) + (p[d] * (256 - a) + p[d + r] * a) * b) >> 16;
+            px[y * ST_W + x] = (uint8_t)(l < 26 ? 0 : p_min((l - 26) * 3 / 2, 255));
+        }
+}
