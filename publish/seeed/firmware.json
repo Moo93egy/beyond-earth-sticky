@@ -18,6 +18,6 @@
   "assets": { "preview": "assets/preview.jpg", "previewAlt": "Beyond Earth world map on a reTerminal Sticky" },
   "tags": ["game", "strategy", "civilization", "touch", "offline", "esp-idf"],
   "flash": {
-    "versions": [{ "version": "0.1.2", "channel": "experimental", "manifestPath": "firmware/0.1.2/manifest.json" }]
+    "versions": [{ "version": "0.1.3", "channel": "experimental", "manifestPath": "firmware/0.1.3/manifest.json" }]
   }
 }

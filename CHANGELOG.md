@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.3
+
+Faster answers, after a study of how other apps for the Sticky do it:
+
+- A town is only painted again when something in it changed. Opening a menu over it, closing it or choosing the next person
+  takes about 1/40 of the work; the pictures are the same, dot for dot. Borders on the map are redrawn with 1/4 of it.
+- The town picked on the map is painted in advance, while the panel shows the map.
+- The next picture is drawn while the panel still shows the one before, and the panel only ever gets the newest.
+- Buttons act when the finger lands. Where a swipe can start, for questions, a new world and the second touch of a
+  drastic order they still act when it leaves.
+- The panel gets its data at 20 MHz instead of 10 (SSD1677), only the rows that changed, and not a second time afterwards.
+  It stays powered for 3 seconds instead of 1.2, and a finger wakes it before there is anything to show.
+- The world moves every 4 seconds, and 3 seconds after a touch. Saving waits for a pause.
+- Larger processor caches, because the pictures lie in the slow external memory.
+- The log on USB splits the time from touch to picture into finger, drawing, waiting and panel.
+- New test: the main loop with a simulated finger and panel (`tests/test_loop.c`).
+
 ## 0.1.2
 
 Touch, after the first report from a real Sticky:

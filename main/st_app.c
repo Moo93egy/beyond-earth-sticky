@@ -12,11 +12,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PICTURE_MS 5000          // from one step of the world to the next
-#define QUIET_MS   4000          // no step this soon after a touch: the player is reading or aiming
+#define PICTURE_MS 4000          // from one step of the world to the next
+#define QUIET_MS   3000          // no step this soon after a touch: the player is reading or aiming
 #define TOAST_MS   4000
 #define SAVE_SOON_MS 15000       // after an order
 #define SAVE_EVERY_MS 300000
+#define SAVE_LATE_MS 30000       // writing holds up everything, so it waits for a pause of the player, but not longer than this
+#define PREPARE_MS 60000         // after a touch: somebody is playing
 #define SWIPE 90
 #define SLIP 24                  // pixels, 2.6 mm: a finger that moved less than this meant the place where it went down
 #define CLEAN_AFTER 20           // quick updates, then a full one clears what is left of older pictures
@@ -31,7 +33,10 @@ st_wants_t st_wants;
 
 ART_BIG static mv_view_t s_v;
 static st_ui_t s_ui;
-static st_hits_t s_hits[2];      // of the last two pictures
+static struct { st_hits_t hits; uint32_t pic; } s_seen[3];      // the picture on the glass, the one the panel works on, the one waiting
+static int s_seen_at;            // of these: the newest
+static bool s_sent, s_pressed;   // the panel has the newest picture; the finger on the glass has been obeyed
+static uint32_t s_shown;         // the newest picture that reached the glass
 static uint32_t s_pic, s_answered;    // number of the newest picture; the last one drawn before the last touch was obeyed
 static mv_input_t s_last;        // that touch
 static struct { mv_input_t in; uint32_t pic; bool on; } s_click;      // the last touch that clicked
@@ -49,8 +54,9 @@ void st_app_begin(void)
     memset(&s_ui, 0, sizeof(s_ui));
     memset(&st_wants, 0, sizeof(st_wants));
     s_toast[0] = s_report[0] = 0;
-    s_pic = s_answered = 0;
-    s_click.on = false;
+    s_pic = s_answered = s_shown = 0;
+    memset(s_seen, 0, sizeof(s_seen));
+    s_click.on = s_sent = s_pressed = false;
     s_film = 0;
     s_save_at = 0;
 }
@@ -125,7 +131,11 @@ static void after_input(int64_t now)
     }
 }
 
-static const st_hits_t *hits_of(uint32_t pic) { return pic && (pic == s_pic || pic + 1 == s_pic) ? &s_hits[pic & 1] : NULL; }
+static const st_hits_t *hits_of(uint32_t pic)
+{
+    for (int i = 0; pic && i < 3; i++) if (s_seen[i].pic == pic) return &s_seen[i].hits;
+    return NULL;
+}
 
 bool st_app_target(int x, int y, uint32_t pic)
 {
@@ -166,7 +176,7 @@ bool st_app_clean(int partials, bool drawing, int64_t now)
     return partials >= CLEAN_AT_LAST || (partials >= CLEAN_AFTER && now - s_input_at >= CLEAN_QUIET_MS);
 }
 
-bool st_app_touch(int x0, int y0, int x1, int y1, uint32_t pic, int64_t now)
+static bool touch(int x0, int y0, int x1, int y1, uint32_t pic, int64_t now)
 {
     const st_hits_t *h = hits_of(pic);
     mv_input_t in;
@@ -198,6 +208,31 @@ bool st_app_touch(int x0, int y0, int x1, int y1, uint32_t pic, int64_t now)
     if (late && !st_nav.sfx) st_nav.sfx = MV_SFX_DENY;       // it clicked, so say that nothing came of it
     after_input(now);
     return true;
+}
+
+bool st_app_touch(int x0, int y0, int x1, int y1, uint32_t pic, int64_t now)
+{
+    if (!s_pressed) return touch(x0, y0, x1, y1, pic, now);
+    s_pressed = false;
+    return false;
+}
+
+// Most apps wait for the finger to leave. That is needed where a swipe can start, and it leaves a way back from what
+// cannot be undone: those touches still count when the finger leaves. The others gain the time it rests on the glass.
+bool st_app_press(int x, int y, uint32_t pic, int64_t now)
+{
+    s_pressed = false;
+    const st_hits_t *h = hits_of(pic);
+    mv_input_t in;
+    if (!h || st_wants.sleep || h->screen == MV_DECISION || h->screen == MV_CONFIRM_NEW || h->screen == MV_GAMEOVER || !st_ui_find(h, x, y, &in)) return false;
+    switch (in.kind) {
+    case MV_IN_BACK: case MV_IN_HELP: case MV_IN_TAB: case MV_IN_REALM: case MV_IN_SPEED: break;
+    case MV_IN_ROW: if (h->pages || st_nav.armed_act) return false; break;
+    case MV_IN_PREV: case MV_IN_NEXT: break;                 // buttons beside the town, no place to swipe
+    default: if (h->pages || (h->people && x < ST_TOWN_W)) return false; break;
+    }
+    s_pressed = true;
+    return touch(x, y, x, y, pic, now);
 }
 
 void st_app_button(st_button_t b, int64_t now)
@@ -254,13 +289,14 @@ bool st_app_tick(int64_t now)
         s_dirty = true;
     }
     if (s_toast[0] && s_toast_until > 0 && now > s_toast_until) { s_toast[0] = 0; s_dirty = true; }
-    if ((s_save_at && now > s_save_at) || now - s_saved_at > SAVE_EVERY_MS) {
+    int64_t save_at = s_save_at ? s_save_at : s_saved_at + SAVE_EVERY_MS;
+    if (now > save_at && (now - s_input_at >= QUIET_MS || now > save_at + SAVE_LATE_MS)) {
         s_save_at = 0;
         s_saved_at = now;
         st_wants.save = true;
     }
     if (st_nav.settings_changed) { st_nav.settings_changed = false; st_wants.settings = true; }
-    if (s_film && !s_dirty) { s_film--; s_ui.day++; s_dirty = true; }
+    if (s_film && !s_dirty && s_shown == s_pic) { s_film--; s_ui.day++; s_dirty = true; }
     return s_dirty;
 }
 
@@ -268,13 +304,25 @@ uint32_t st_app_draw(void)
 {
     s_dirty = false;
     s_pic++;
+    if (s_sent) s_seen_at = (s_seen_at + 1) % 3;             // else the newest one is replaced before anybody saw it
+    s_sent = false;
+    s_seen[s_seen_at].pic = 0;
     mv_build(&st_nav, &st_game, &s_v);
-    st_ui_draw(&s_ui, &st_game, &st_nav, &s_v, s_toast, s_report, &s_hits[s_pic & 1]);
+    st_ui_draw(&s_ui, &st_game, &st_nav, &s_v, s_toast, s_report, &s_seen[s_seen_at].hits);
+    s_seen[s_seen_at].pic = s_pic;
     return s_pic;
+}
+
+void st_app_sent(uint32_t pic) { s_sent = pic == s_pic; }
+
+void st_app_prepare(int64_t now)
+{
+    if (s_v.is_map && s_v.sel_city >= 0 && now - s_input_at < PREPARE_MS) st_scene_town_ready(&st_game, s_v.sel_city, st_scene_day(s_ui.day));
 }
 
 void st_app_shown(uint32_t pic, int64_t now)
 {
+    s_shown = pic;
     if (pic == s_pic && s_toast[0] && s_toast_until < 0) s_toast_until = now + TOAST_MS;
 }
 

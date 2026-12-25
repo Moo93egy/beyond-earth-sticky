@@ -110,7 +110,8 @@ static int text_n(int x, int y, const st_font_t *f, const char *s, int n, int gr
         const uint8_t *b = f->bits + g->at;
         int stride = (g->w + 7) / 8;
         for (int j = 0; j < g->h; j++, b += stride)
-            for (int k = 0; k < g->w; k++) if (b[k >> 3] & (0x80 >> (k & 7))) dot(x + g->x + k, y + g->y + j, grey);
+            for (int k = 0; k < g->w; k += 8)
+                for (unsigned bits = b[k >> 3], q = 0; bits; bits = bits << 1 & 255, q++) if (bits & 0x80) dot(x + g->x + k + (int)q, y + g->y + j, grey);
         x += g->advance;
     }
     return x;
@@ -170,12 +171,17 @@ void st_canvas_to_mono(const uint8_t *px, uint8_t *out, bool flip)
 {
     for (int y = 0; y < ST_H; y++) {
         const uint8_t *row = px + (flip ? ST_H - 1 - y : y) * ST_W, *t = k_bayer[(flip ? ST_H - 1 - y : y) & 7];
+        int t8[8];
+        for (int k = 0; k < 8; k++) t8[k] = t[k] * 4 + 1;
         for (int x = 0; x < ST_W; x += 8) {
+            const uint8_t *p = row + (flip ? ST_W - 8 - x : x);
+            uint32_t w0, w1;
+            memcpy(&w0, p, 4);
+            memcpy(&w1, p + 4, 4);
+            if (w0 == w1 && (w0 == 0 || w0 == 0xffffffffu)) { *out++ = (uint8_t)w0; continue; }      // most of a page: plain paper or ink
             unsigned b = 0;
-            for (int k = 0; k < 8; k++) {
-                int sx = flip ? ST_W - 1 - x - k : x + k;
-                b = b << 1 | (row[sx] > t[sx & 7] * 4 + 1);
-            }
+            if (flip) for (int k = 7; k >= 0; k--) b = b << 1 | (p[k] > t8[k]);
+            else for (int k = 0; k < 8; k++) b = b << 1 | (p[k] > t8[k]);
             *out++ = (uint8_t)b;
         }
     }

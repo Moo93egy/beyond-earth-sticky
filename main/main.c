@@ -153,16 +153,31 @@ static void go_sleep(void)
     st_board_sleep();
 }
 
-static uint32_t picture(bool full)
+// The next picture is drawn as soon as there is something new, also while the panel still works on the one before. If
+// more happens until the panel is free, it is drawn again: the panel only ever gets the newest.
+static uint32_t s_next;                          // the picture that waits in s_out, 0 = none
+
+static void draw(void)
 {
     int64_t t0 = now_ms();
-    uint32_t pic = st_app_draw();
+    s_next = st_app_draw();
+    int64_t t1 = now_ms();
     st_canvas_to_mono(s_canvas, s_out, !st_nav.flip);
-    ESP_LOGI(TAG, "picture %u drawn in %d ms", (unsigned)pic, (int)(now_ms() - t0));
-    if (!full && !memcmp(s_out, s_last, ST_MONO_BYTES)) { st_panel_same(pic); return pic; }
+    ESP_LOGI(TAG, "picture %u drawn in %d ms, dots in %d ms", (unsigned)s_next, (int)(t1 - t0), (int)(now_ms() - t1));
+}
+
+static void send(bool full)                      // the panel is idle
+{
+    enum { ROW = ST_W / 8 };
+    int y0 = 0, y1 = ST_H;
+    while (y0 < y1 && !memcmp(s_out + y0 * ROW, s_last + y0 * ROW, ROW)) y0++;
+    while (y1 > y0 && !memcmp(s_out + (y1 - 1) * ROW, s_last + (y1 - 1) * ROW, ROW)) y1--;
+    uint32_t pic = s_next;
+    s_next = 0;
+    st_app_sent(pic);
+    if (!full && y0 == y1) { st_panel_same(pic); return; }
     uint8_t *t = s_out; s_out = s_last; s_last = t;
-    st_panel_mono(s_last, pic, full);
-    return pic;
+    st_panel_mono(s_last, pic, full, y0, y1);
 }
 
 void app_main(void)
@@ -173,12 +188,13 @@ void app_main(void)
     store_open();
     uint16_t *work = big(ST_SCENE_WORK_BYTES);
     uint8_t *a = big(ST_SCENE_PLANE_BYTES), *b = big(ST_SCENE_PLANE_BYTES), *map = big((size_t)ST_MAP_W * ST_MAP_H);
+    uint8_t *town = big(ST_SCENE_PLANE_BYTES), *shore = big((size_t)ST_MAP_W * ST_MAP_H);
     s_canvas = big(ST_CANVAS_BYTES);
     s_out = big(ST_GRAY4_BYTES);
     s_last = big(ST_GRAY4_BYTES);
-    if (!work || !a || !b || !map || !s_canvas || !s_out || !s_last) { ESP_LOGE(TAG, "no memory, is the PSRAM on?"); return; }
+    if (!work || !a || !b || !map || !town || !shore || !s_canvas || !s_out || !s_last) { ESP_LOGE(TAG, "no memory, is the PSRAM on?"); return; }
     st_canvas_use(s_canvas);
-    st_scene_init(work, a, b, map);
+    st_scene_init(work, a, b, map, town, shore);
     ESP_ERROR_CHECK(st_panel_init());
 
     st_app_begin();
@@ -203,21 +219,25 @@ void app_main(void)
 
     bool first = true;
     uint32_t shown = 0;
-    int64_t battery_at = now_ms(), tap_at = 0, lift_at = 0;     // the first touch that waits for its picture
+    int64_t battery_at = now_ms(), tap_at = 0, obeyed_at = 0, drawn_at = 0, sent_at = 0;     // of the first touch that waits for its picture
     uint32_t tap_pic = 0;
+    bool prepare = false;
     for (;;) {
         st_event_t e;
-        bool any = st_board_event(&e, 20);
+        bool any = st_board_event(&e, s_next ? 3 : 20);
         int64_t now = now_ms();
         for (; any; any = st_board_event(&e, 0)) {
+            int x0 = e.x0, y0 = e.y0, x1 = e.x1, y1 = e.y1;
             switch (e.kind) {
-            case ST_EV_TOUCH: {
-                int x0 = e.x0, y0 = e.y0, x1 = e.x1, y1 = e.y1;
+            case ST_EV_PRESS:
+                turned(&x0, &y0);
+                if (st_app_press(x0, y0, e.pic, now) && !tap_at) { tap_at = e.down_ms; obeyed_at = now; tap_pic = 0; }
+                break;
+            case ST_EV_TOUCH:
                 turned(&x0, &y0);
                 turned(&x1, &y1);
-                if (st_app_touch(x0, y0, x1, y1, e.pic, now) && !tap_at) { tap_at = e.down_ms; lift_at = e.up_ms; tap_pic = 0; }
+                if (st_app_touch(x0, y0, x1, y1, e.pic, now) && !tap_at) { tap_at = e.down_ms; obeyed_at = now; tap_pic = 0; }
                 break;
-            }
             case ST_EV_AI: st_app_button(ST_BTN_AI, now); break;
             case ST_EV_UP: st_app_button(st_nav.flip ? ST_BTN_DOWN : ST_BTN_UP, now); break;
             case ST_EV_DOWN: st_app_button(st_nav.flip ? ST_BTN_UP : ST_BTN_DOWN, now); break;
@@ -235,25 +255,40 @@ void app_main(void)
         }
         if (!st_board_powered() && st_app_may_sleep(now)) st_wants.sleep = true;
         if (st_board_finger()) st_app_finger(now);
-        bool draw = st_app_tick(now);
+        bool news = st_app_tick(now);
         if (st_wants.sfx) { play(st_wants.sfx); st_wants.sfx = 0; }
         if (st_wants.sleep) go_sleep();
-        if (st_panel_idle()) {
+        bool idle = st_panel_idle();
+        if (idle) {
             uint32_t glass = st_panel_glass();
             if (glass != shown) {
                 shown = glass;
                 st_app_shown(glass, now);
                 if (tap_pic && glass >= tap_pic) {
-                    ESP_LOGI(TAG, "touch to picture: %d ms, of these %d ms finger down", (int)(now - tap_at), (int)(lift_at - tap_at));
+                    ESP_LOGI(TAG, "touch to picture: %d ms = finger %d + drawing %d + waiting %d + panel %d", (int)(now - tap_at),
+                             (int)(obeyed_at - tap_at), (int)(drawn_at - obeyed_at), (int)(sent_at - drawn_at), (int)(now - sent_at));
                     tap_at = tap_pic = 0;
                 }
             }
-            bool clean = st_app_clean(st_panel_partials(), draw, now);
-            if (draw) {
-                uint32_t pic = picture(first || st_wants.clean || clean);
-                if (tap_at && !tap_pic) tap_pic = pic;
+        }
+        if (news) {
+            draw();
+            drawn_at = now_ms();
+            idle = st_panel_idle();
+        }
+        if (idle) {
+            bool clean = st_app_clean(st_panel_partials(), s_next, now);
+            if (s_next) {
+                sent_at = now_ms();
+                if (tap_at && !tap_pic) tap_pic = s_next;
+                send(first || st_wants.clean || clean);
                 first = st_wants.clean = false;
-            } else if (clean) st_panel_mono(s_last, glass, true);        // the same picture again, without the ghosts
+                prepare = true;
+            } else if (clean) st_panel_mono(s_last, st_panel_glass(), true, 0, ST_H);     // the same picture again, without the ghosts
+            else if (prepare) prepare = false;
+        } else if (prepare && !s_next) {                    // the panel is at work: time for what may be wanted next
+            prepare = false;
+            st_app_prepare(now);
         }
         if (st_wants.save && !st_board_finger()) {          // writing holds up the touch sensor
             st_wants.save = false;

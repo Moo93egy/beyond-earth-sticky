@@ -8,16 +8,19 @@
 #include <string.h>
 
 static uint16_t *s_work;
-static uint8_t *s_a, *s_b, *s_base;
+static uint8_t *s_a, *s_b, *s_base, *s_town, *s_shore;
 static uint32_t s_base_id;                         // the world and the borders the base map was drawn for
+static uint32_t s_town_id, s_shore_id;             // what s_town shows; the world s_shore was made for
 
-void st_scene_init(uint16_t *work, uint8_t *plane_a, uint8_t *plane_b, uint8_t *map_base)
+void st_scene_init(uint16_t *work, uint8_t *plane_a, uint8_t *plane_b, uint8_t *map_base, uint8_t *town, uint8_t *shore)
 {
     s_work = work;
     s_a = plane_a;
     s_b = plane_b;
     s_base = map_base;
-    s_base_id = 0;
+    s_town = town;
+    s_shore = shore;
+    s_base_id = s_town_id = s_shore_id = 0;
 }
 
 uint32_t st_scene_day(uint32_t step)
@@ -77,7 +80,9 @@ static void tree(int x, int y, bool pine)
     ink(x, y - 2, 0); ink(x, y - 1, 0); ink(x, y, 0);
 }
 
-static void base_map(const be_game_t *g)
+#define LAND_BIT 128         // in s_shore, the rest is the distance to the shore
+// Land and sea never change in a world, so this slow part is done once for it.
+static void shore(const be_game_t *g)
 {
     enum { T = ST_MAP_TILE };
     uint8_t *land = s_a, *off = s_b;
@@ -100,10 +105,16 @@ static void base_map(const be_game_t *g)
             if (ny >= 0 && ny < ST_MAP_H) d = land[i + step * ST_MAP_W] != land[i] ? 1 : p_min(d, off[i + step * ST_MAP_W] + 1);
             off[i] = (uint8_t)d;
         }
+    for (int i = 0; i < ST_MAP_W * ST_MAP_H; i++) s_shore[i] = (uint8_t)(off[i] | (land[i] ? LAND_BIT : 0));
+}
+
+static void base_map(const be_game_t *g)
+{
+    enum { T = ST_MAP_TILE };
     for (int y = 0; y < ST_MAP_H; y++)
         for (int x = 0; x < ST_MAP_W; x++) {
-            int i = y * ST_MAP_W + x, d = off[i], v;
-            if (!land[i]) v = d <= 2 ? 0 : d == 8 || d == 15 ? 60 : d < 24 ? 235 : 205;      // coast line and waves around it
+            int i = y * ST_MAP_W + x, d = s_shore[i] & (LAND_BIT - 1), v;
+            if (!(s_shore[i] & LAND_BIT)) v = d <= 2 ? 0 : d == 8 || d == 15 ? 60 : d < 24 ? 235 : 205;      // coast line and waves around it
             else {
                 int o = s_own[y / T][x / T];
                 v = o == 0 || d < 3 ? 255 : o < 0 ? 240 : 214;                                // our land is white paper
@@ -123,7 +134,7 @@ static void base_map(const be_game_t *g)
                 const be_city_t *c = &g->city[i];
                 if (c->used && c->site == BE_SITE_EARTH && c->x == tx && (c->y == ty || c->y == ty - 1)) city = true;
             }
-            if (city || !land[cy * ST_MAP_W + cx] || off[cy * ST_MAP_W + cx] < 6) continue;
+            if (city || s_shore[cy * ST_MAP_W + cx] < LAND_BIT + 6) continue;
             int jx = (int)(h % 5) - 2, jy = (int)(h >> 4) % 5 - 2;
             if (t == BE_TER_HILL) {
                 peak(cx + 5 + jx, cy + 6 + jy, 14, 10, false);
@@ -178,11 +189,12 @@ static void swords(int x, int y)
 void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
 {
     uint8_t *px = st_canvas_pixels();
-    uint32_t id = 2166136261u ^ g->map_seed ^ (uint32_t)g->map_kind << 8;
+    uint32_t id = 2166136261u ^ g->map_seed ^ (uint32_t)g->map_kind << 8, world = id | 1u;
     for (int i = 0; i < BE_CITIES; i++) {
         const be_city_t *c = &g->city[i];
         id = (id ^ (c->used && c->site == BE_SITE_EARTH ? (uint32_t)(1 + c->owner + c->x * 4 + c->y * 128) : 0)) * 16777619u;
     }
+    if (world != s_shore_id) { shore(g); s_shore_id = world; s_base_id = 0; }
     if (id != s_base_id) { owners(g); base_map(g); s_base_id = id; }
     for (int j = 0; j < ST_MAP_H; j++) memcpy(&px[(y + j) * ST_W + x], &s_base[j * ST_MAP_W], ST_MAP_W);
 
@@ -299,43 +311,97 @@ static void figure(int x, int y, bool kid, bool ours)
     st_fill(x + 2, y - 6, 3, 6, ST_BLACK);
 }
 
-void st_scene_town(int x, int y, int w, int crop, const be_game_t *g, int city, int focus, uint32_t ms, bool fine)
+// Everything a town picture shows, in one number: as long as it stays the same, the painted town can be used again.
+static uint32_t town_id(const be_game_t *g, int city, uint32_t ms, bool fine)
 {
-    enum { W = ST_TOWN_W, H = ST_TOWN_H, R = 4 };
+    const be_city_t *c = &g->city[city];
+    uint32_t id = 2166136261u;
+#define MIX(v) (id = (id ^ (uint32_t)(v)) * 16777619u)
+    MIX(g->map_seed); MIX(g->map_kind); MIX(g->months); MIX(g->era); MIX(city); MIX(ms); MIX(fine);
+    MIX(c->used); MIX(c->owner); MIX(c->site); MIX(c->x); MIX(c->y); MIX(c->pop); MIX(c->unrest > 3); MIX(c->power < 0);
+    for (int i = 0; i < BE_B_COUNT; i++) MIX(c->lvl[i]);
+    for (int n = 0; n < BE_NATIONS; n++) { MIX(g->ext2.work[n]); MIX(g->ext2.work_city[n]); MIX(g->ext2.work_done[n]); }
+    MIX(be_city_wonder(g, city)); MIX(g->nation[c->owner].food <= 0); MIX(g->nation[c->owner].war != 0); MIX(be_has_tech(g, BE_T_ROCKETRY));
+    MIX(g->rockets); MIX(g->rocket_build); MIX(g->launches); MIX(g->launch_fx); MIX(g->celebrate); MIX(g->decision); MIX(g->achievements);
+    MIX(g->moon_city); MIX(g->mars_city);
+    for (int i = 0; i < BE_CITIZENS; i++) {
+        const be_citizen_t *p = &g->cit[i];
+        if (p->used && p->city == city) { MIX(i); MIX(p->role); MIX(p->age); MIX(p->family); }
+    }
+#undef MIX
+    return id | 1u;
+}
+
+// Paints the whole town into s_town. That is by far the most work of all pictures, so it is only done when it changed.
+static void town(const be_game_t *g, int city, uint32_t ms, bool fine)
+{
+    enum { W = ST_TOWN_W, H = ST_TOWN_H, R = 4, N = (2 * R + 1) * (2 * R + 1) };
+    uint32_t id = town_id(g, city, ms, fine);
+    if (id == s_town_id) return;
+    s_town_id = id;
+    static uint8_t five[32], six[64], tone[3][256];          // colours as 8 bits; what a brightness becomes: rest, grass, sky
+    static uint16_t red[32], green[64], blue[32];            // their part of the brightness
+    for (int i = 0; i < 32; i++) { five[i] = (uint8_t)(i * 255 / 31); red[i] = (uint16_t)(five[i] * 77); blue[i] = (uint16_t)(five[i] * 29); }
+    for (int i = 0; i < 64; i++) { six[i] = (uint8_t)(i * 255 / 63); green[i] = (uint16_t)(six[i] * 150); }
+    for (int l = 0; l < 256; l++) {
+        int f = p_min(l * 3 / 2 + 20, 255);
+        tone[0][l] = (uint8_t)(fine ? f : curve(l));
+        tone[1][l] = (uint8_t)(fine ? f : grass(l));
+        tone[2][l] = (uint8_t)(fine ? f : 250);
+    }
     // The town is wider than one picture of the game: paint its two ends and put them together. Both ends show the
     // same moment, and only the sky moves with the view.
     art_person_hook = person_seen;
     mv_people_begin(city, 0);
     for (int end = 0; end < 2; end++) {
         art_town(s_work, g, city, -1, ms, end ? ART_TOWN_W - ART_W : 0);
-        int from = end ? ART_OUT_W : 0, shift = end ? W - ART_OUT_W : 0;
-        for (int j = 0; j < H; j++)
-            for (int i = from; i < (end ? W : ART_OUT_W); i++) {
-                uint16_t c = s_work[j * ART_OUT_W + i - shift];
-                int r = (c >> 11) * 255 / 31, gr = (c >> 5 & 63) * 255 / 63, b = (c & 31) * 255 / 31, l = (r * 77 + gr * 150 + b * 29) >> 8;
+        int from = end ? ART_OUT_W : 0, to = end ? W : ART_OUT_W, shift = end ? W - ART_OUT_W : 0;
+        for (int j = 0; j < H; j++) {
+            const uint16_t *in = &s_work[j * ART_OUT_W + from - shift];
+            uint8_t *l8 = &s_a[j * W + from], *t8 = &s_b[j * W + from];
+            for (int i = from; i < to; i++) {
+                unsigned c = *in++, cr = c >> 11, cg = c >> 5 & 63, cb = c & 31;
+                int r = five[cr], gr = six[cg], b = five[cb], l = (red[cr] + green[cg] + blue[cb]) >> 8;
                 // the colour decides what a pixel becomes: grass and sky turn into paper, the rest keeps its weight
-                bool green = gr > r + 8 && gr > b + 8, sky = j < 92 && b > r + 25 && l > 95;
-                s_a[j * W + i] = (uint8_t)l;
-                s_b[j * W + i] = (uint8_t)(fine ? p_min(l * 3 / 2 + 20, 255) : green ? grass(l) : sky ? 250 : curve(l));
+                int k = gr > r + 8 && gr > b + 8 ? 1 : j < 92 && b > r + 25 && l > 95 ? 2 : 0;
+                *l8++ = (uint8_t)l;
+                *t8++ = tone[k][l];
             }
+        }
     }
     mv_people_end();
     // edges: what is darker than its surroundings gets more ink. One box blur, rows summed as they come.
-    static uint16_t col[ST_TOWN_W];
-    uint8_t *px = st_canvas_pixels();
+    static uint16_t col[R + ST_TOWN_W + R + 1];              // with the edges repeated on both sides
+    uint16_t *mid = col + R;
+    int gain = fine ? 1 : 2;
     memset(col, 0, sizeof(col));
-    for (int j = -R; j <= R; j++) for (int i = 0; i < W; i++) col[i] = (uint16_t)(col[i] + s_a[p_clamp(j, 0, H - 1) * W + i]);
+    for (int j = -R; j <= R; j++) for (int i = 0; i < W; i++) mid[i] = (uint16_t)(mid[i] + s_a[p_clamp(j, 0, H - 1) * W + i]);
     for (int j = 0; j < H; j++) {
-        int sum = 0;
-        for (int i = -R; i <= R; i++) sum += col[p_clamp(i, 0, W - 1)];
+        const uint8_t *l8 = &s_a[j * W], *t8 = &s_b[j * W];
+        uint8_t *to = &s_town[j * W];
+        for (int i = 0; i < R; i++) col[i] = mid[0];
+        for (int i = 0; i <= R; i++) mid[W + i] = mid[W - 1];
+        unsigned sum = 0;
+        for (int i = -R; i <= R; i++) sum += mid[i];
         for (int i = 0; i < W; i++) {
-            int d = s_a[j * W + i] - sum / ((2 * R + 1) * (2 * R + 1));
-            if (i >= crop && i < crop + w) px[(y + j) * ST_W + x + i - crop] = (uint8_t)p_clamp(s_b[j * W + i] + d * (fine ? 1 : 2), 0, 255);
-            sum += col[p_min(i + R + 1, W - 1)] - col[p_max(i - R, 0)];
+            int v = t8[i] + (l8[i] - (int)(sum * 25891u >> 21)) * gain;      // the mean: divided by N, exact up to 255 * N
+            to[i] = (uint8_t)((unsigned)v > 255 ? v < 0 ? 0 : 255 : v);
+            sum += (unsigned)mid[i + R + 1] - mid[i - R];
         }
+        _Static_assert(N == 81, "the factor above is for 81");
         const uint8_t *in = &s_a[p_min(j + R + 1, H - 1) * W], *out = &s_a[p_max(j - R, 0) * W];
-        for (int i = 0; i < W; i++) col[i] = (uint16_t)(col[i] + in[i] - out[i]);
+        for (int i = 0; i < W; i++) mid[i] = (uint16_t)(mid[i] + in[i] - out[i]);
     }
+}
+
+void st_scene_town_ready(const be_game_t *g, int city, uint32_t ms) { town(g, city, ms, false); }
+
+void st_scene_town(int x, int y, int w, int crop, const be_game_t *g, int city, int focus, uint32_t ms, bool fine)
+{
+    enum { W = ST_TOWN_W, H = ST_TOWN_H };
+    town(g, city, ms, fine);
+    uint8_t *px = st_canvas_pixels();
+    for (int j = 0; j < H; j++) memcpy(&px[(y + j) * ST_W + x], &s_town[j * W + crop], (size_t)w);
     // the people one can meet
     int fx = -1, fy = 0;
     for (int i = 0; i < BE_CITIZENS; i++) {

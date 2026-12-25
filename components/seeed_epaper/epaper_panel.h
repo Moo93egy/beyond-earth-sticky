@@ -163,6 +163,17 @@ esp_err_t seeed_epaper_panel_sleep(seeed_epaper_panel_handle_t panel);
 
 esp_err_t seeed_epaper_panel_standby(seeed_epaper_panel_handle_t panel);
 
+/* The next two are not part of Seeed's component; Beyond Earth added them. */
+
+/** Go on with another SPI device, e.g. a faster one once the controller is known. The old one may be removed already. */
+void seeed_epaper_panel_set_spi(seeed_epaper_panel_handle_t panel, spi_device_handle_t spi);
+
+/**
+ * After a partial refresh both planes of the area are sent again, so that the next refresh, wherever it is, finds them
+ * equal. With sync off the caller has to include the last partial area in the next one; the result comes sooner.
+ */
+void seeed_epaper_panel_set_partial_sync(seeed_epaper_panel_handle_t panel, bool on);
+
 esp_err_t seeed_epaper_panel_resume(seeed_epaper_panel_handle_t panel);
 
 esp_err_t seeed_epaper_panel_wakeup(seeed_epaper_panel_handle_t panel,

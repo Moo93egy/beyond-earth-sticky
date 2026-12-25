@@ -25,6 +25,7 @@ typedef struct seeed_epaper_panel_t {
     bool partial_after_standby;
     bool partial_ready;
     bool refresh_powered;
+    bool no_partial_sync;            // added for Beyond Earth, see seeed_epaper_panel_set_partial_sync()
     seeed_epaper_refresh_mode_t active_mode;
     bool dirty_valid;
     seeed_epaper_area_t dirty_area;

@@ -1833,7 +1833,7 @@ esp_err_t seeed_epaper_panel_commit(seeed_epaper_panel_handle_t panel,
             return err;
         }
         partial_io_area = io_area;
-        sync_partial_previous = panel->model != SEEED_EPAPER_PANEL_SSD2677;
+        sync_partial_previous = panel->model != SEEED_EPAPER_PANEL_SSD2677 && !panel->no_partial_sync;
     }
 
     phase_start_ms = epaper_log_ms();
@@ -2020,6 +2020,16 @@ esp_err_t seeed_epaper_panel_sleep(seeed_epaper_panel_handle_t panel)
              "sleep done: elapsed=%llums",
              (unsigned long long)(epaper_log_ms() - start_ms));
     return ESP_OK;
+}
+
+void seeed_epaper_panel_set_spi(seeed_epaper_panel_handle_t panel, spi_device_handle_t spi)
+{
+    panel->config.spi_handle = spi;
+}
+
+void seeed_epaper_panel_set_partial_sync(seeed_epaper_panel_handle_t panel, bool on)
+{
+    panel->no_partial_sync = !on;
 }
 
 esp_err_t seeed_epaper_panel_standby(seeed_epaper_panel_handle_t panel)

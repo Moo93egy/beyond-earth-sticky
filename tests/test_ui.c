@@ -12,7 +12,7 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-static uint8_t s_px[ST_CANVAS_BYTES], s_a[ST_SCENE_PLANE_BYTES], s_b[ST_SCENE_PLANE_BYTES], s_base[ST_MAP_W * ST_MAP_H], s_out[ST_GRAY4_BYTES];
+static uint8_t s_px[ST_CANVAS_BYTES], s_a[ST_SCENE_PLANE_BYTES], s_b[ST_SCENE_PLANE_BYTES], s_base[ST_MAP_W * ST_MAP_H], s_town[ST_SCENE_PLANE_BYTES], s_shore[ST_MAP_W * ST_MAP_H], s_out[ST_GRAY4_BYTES];
 static uint16_t s_work[ST_SCENE_WORK_BYTES / 2];
 static const char *s_dir;
 static int64_t s_now = 1000;
@@ -31,7 +31,7 @@ static void on_text(int x, int y, int w, int h, const char *s, int n, bool cut)
     if (x < 0 || y < 0 || x + w > ST_W || y + h > ST_H + 2) { printf("  off the glass on %s: \"%.*s\" at %d,%d\n", s_where, n, s, x, y); fails++; }
     if (s_boxes < 400) { box_t *b = &s_box[s_boxes++]; *b = (box_t){ x, y + 4, w, h - 8, n, "" }; snprintf(b->s, sizeof(b->s), "%.*s", n, s); }
 }
-static uint32_t draw(void) { uint32_t p = st_app_draw(); st_app_shown(p, s_now); s_on_glass = p; return p; }
+static uint32_t draw(void) { uint32_t p = st_app_draw(); st_app_sent(p); st_app_shown(p, s_now); s_on_glass = p; return p; }
 static void picture(const char *name, bool grey)
 {
     static int n;
@@ -203,11 +203,11 @@ static void first_minutes(void)
     shot("map");
     uint32_t m0 = st_game.months;
     for (int i = 0; i < 40; i++) { s_now += 500; if (st_app_tick(s_now)) draw(); }
-    CHECK(st_game.months - m0 >= 3 && st_game.months - m0 <= 4);      // slow: a month a picture, one each 5 s
+    CHECK(st_game.months - m0 >= 4 && st_game.months - m0 <= 5);      // slow: a month a picture, one each 4 s
     touch(660, 25); CHECK(st_nav.speed == 2);
     m0 = st_game.months;
     for (int i = 0; i < 42; i++) { s_now += 500; st_game.decision = 0; if (st_app_tick(s_now)) draw(); }
-    CHECK(st_game.months - m0 >= 9 && st_game.months - m0 <= 12);
+    CHECK(st_game.months - m0 >= 12 && st_game.months - m0 <= 15);
     int home = -1, x, y;
     for (int i = 0; i < BE_CITIES && home < 0; i++) if (st_game.city[i].used && st_game.city[i].owner == BE_PLAYER) home = i;
     st_scene_map_city(&st_game, home, &x, &y);
@@ -239,7 +239,7 @@ static void first_minutes(void)
     if (find_row("Declare war", &x, &y)) {
         uint32_t seen = s_on_glass;
         CHECK(st_app_touch(x, y, x, y, seen, s_now += 300));
-        st_app_draw();                                   // on its way to the panel
+        st_app_sent(st_app_draw());                      // on its way to the panel
         st_app_touch(x, y, x, y, seen, s_now += 150);
         CHECK(!(st_game.nation[0].war & 2));
         shot("war-question");
@@ -257,7 +257,7 @@ static void first_minutes(void)
         CHECK(st_app_touch(x, y, x + 20, y + 15, seen, s_now += 200));      // a finger that slips a little
         CHECK(st_nav.volume != vol);
         CHECK(!st_app_click(x, y, seen) && !st_app_touch(x, y, x, y, seen, s_now += 200) && st_nav.volume != vol);
-        s_boxes = 0; s_look = true; st_app_draw(); s_look = false;           // on its way to the panel
+        s_boxes = 0; s_look = true; st_app_sent(st_app_draw()); s_look = false;           // on its way to the panel
         x2 = y2 = -1;
         for (int i = 0; i < s_boxes; i++) if (!strncmp(s_box[i].s, "Turn", 4)) { x2 = s_box[i].x + 10; y2 = s_box[i].y + 5; }
         CHECK(x2 >= 0);
@@ -276,6 +276,33 @@ static void first_minutes(void)
         CHECK(st_wants.sfx == MV_SFX_DENY);
         draw();
     } else CHECK(!"no sound row");
+    /* pictures drawn while the panel is busy: touches still count for what is on the glass, however often it is drawn again */
+    open_screen(MV_SETTINGS, 0);
+    if (find_row("Sound", &x, &y)) {
+        uint32_t seen = s_on_glass;
+        int vol = st_nav.volume;
+        CHECK(st_app_press(x, y, seen, s_now += 200) && st_nav.volume != vol);      // at once when the finger lands
+        CHECK(!st_app_touch(x, y, x, y, seen, s_now += 100) && st_nav.volume != vol);   // and not again when it leaves
+        st_app_sent(st_app_draw());
+        for (int i = 0; i < 5; i++) {
+            uint32_t p = st_app_draw();
+            CHECK(st_app_target(x, y, seen) && st_app_target(x, y, p) && !st_app_target(x, y, p - 1) == (i > 0));
+        }
+        CHECK(!st_app_press(x, y, seen, s_now += 100) && !st_app_touch(x, y, x, y, seen, s_now += 100) && st_nav.volume != vol);
+        draw();
+        CHECK(st_app_press(x, y, s_on_glass, s_now += 100) && st_nav.volume == vol);
+        st_app_touch(x, y, x, y, s_on_glass, s_now += 100);
+        draw();
+    }
+    open_screen(MV_RIVAL, 1);
+    if (st_game.nation[0].war & 2) st_game.nation[0].war &= ~2, st_game.nation[1].war &= ~1, draw();
+    if (find_row("Declare war", &x, &y)) {                      // what cannot be undone waits until the finger leaves in the same place
+        st_app_press(x, y, s_on_glass, s_now += 200); st_app_touch(x, y, x, y, s_on_glass, s_now += 100); draw();
+        CHECK(find_row("Declare war", &x, &y));
+        CHECK(!st_app_press(x, y, s_on_glass, s_now += 200) && !(st_game.nation[0].war & 2));
+        st_app_touch(x, y, x, y + 200, s_on_glass, s_now += 100);
+        CHECK(!(st_game.nation[0].war & 2));
+    }
     /* the world waits for the finger, and the flashing update for a quiet moment */
     st_nav.depth = 0; st_nav.speed = 1; st_game.decision = 0; draw();
     m0 = st_game.months;
@@ -321,9 +348,13 @@ static void random_player(void)
         s_now += rand() % 5 ? rand() % 900 : 5000 + rand() % 6000;
         if (rand() % 20 == 0) st_app_button((st_button_t)(rand() % 3), s_now);
         else if (rand() % (st_nav.depth > 3 ? 3 : 9) == 0) st_app_touch(30, 20, 30, 20, s_on_glass, s_now);
-        else st_app_touch(px, py, rand() % 12 ? px : rand() % ST_W, py, s_on_glass - (rand() % 8 == 0), s_now);
+        else {
+            uint32_t p = s_on_glass - (rand() % 8 == 0);
+            if (rand() % 2) st_app_press(px, py, p, s_now);
+            st_app_touch(px, py, rand() % 12 ? px : rand() % ST_W, py, p, s_now);
+        }
         if (st_wants.sleep) { st_wants.sleep = false; st_app_rested((uint32_t)rand() % 300); }
-        if (st_app_tick(s_now) && rand() % 4) draw();
+        if (st_app_tick(s_now)) { if (rand() % 4) draw(); else st_app_draw(); }
         CHECK(st_game.year < 3000 && st_nav.depth < MV_DEPTH);
         int s = view()->screen;
         if (s >= 0 && s < MV_SCREEN_COUNT) screens[s]++;
@@ -343,7 +374,7 @@ int main(int argc, char **argv)
     const char *what = argc > 1 ? argv[1] : "play";
     s_dir = argc > 2 ? argv[2] : NULL;
     st_canvas_use(s_px);
-    st_scene_init(s_work, s_a, s_b, s_base);
+    st_scene_init(s_work, s_a, s_b, s_base, s_town, s_shore);
     if (!strcmp(what, "play")) first_minutes();
     else if (!strcmp(what, "screens")) every_screen();
     else random_player();

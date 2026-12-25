@@ -3,6 +3,7 @@
 // "dashboard" (Seeed-Projects/OSHW-reTerminal-Sticky, MIT licence, see components/LICENSE-Seeed.txt).
 #include "st_board.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -122,7 +123,9 @@ TaskHandle_t s_panel_task;
 std::atomic<bool> s_busy{false};
 std::atomic<uint32_t> s_glass{0};
 std::atomic<int> s_partials{0};
-struct { const uint8_t *bits; uint32_t pic; bool full, gray4; } s_job;
+struct { const uint8_t *bits; uint32_t pic; bool full, gray4; int y0, y1; } s_job;
+enum : uint32_t { JOB = 1, WAKE = 2 };            // what the panel task is told
+constexpr int STANDBY_MS = 3000;
 
 // The room's temperature chooses how the panel is driven. Without the sensor the controller uses its own.
 bool temperature(float *celsius)
@@ -149,16 +152,29 @@ bool temperature(float *celsius)
 
 void panel_task(void *)
 {
-    bool need_full = true, standby = false, was_gray4 = false;
+    bool need_full = true, standby = false, was_gray4 = false, resting = false;
     int64_t warm_at = 0;
     const seeed_epaper_area_t all = { 0, 0, W, H };
+    int old0 = 0, old1 = 0;                          // rows of the last quick picture: the controller still has to forget what was there before
     for (;;) {
-        if (!ulTaskNotifyTake(pdTRUE, standby ? pdMS_TO_TICKS(1200) : portMAX_DELAY)) {
+        uint32_t told = 0;
+        if (xTaskNotifyWait(0, UINT32_MAX, &told, standby ? pdMS_TO_TICKS(STANDBY_MS) : portMAX_DELAY) != pdTRUE) {
             // nothing new for a while: switch the panel's high voltage off. The SSD1677 does it by itself after four greys.
             standby = false;
-            if (!(s_model == SEEED_EPAPER_PANEL_SSD1677 && was_gray4) && seeed_epaper_panel_standby(s_panel) != ESP_OK) need_full = true;
+            if (s_model == SEEED_EPAPER_PANEL_SSD1677 && was_gray4) continue;
+            if (seeed_epaper_panel_standby(s_panel) == ESP_OK) resting = true;
+            else need_full = true;
             continue;
         }
+        // The high voltage takes a while to come back. A finger went down, so there will soon be a picture to show.
+        if (resting && !need_full) {
+            const int64_t w0 = esp_timer_get_time();
+            if (seeed_epaper_panel_resume(s_panel) != ESP_OK) need_full = true;
+            ESP_LOGI(TAG, "panel awake in %d ms", static_cast<int>((esp_timer_get_time() - w0) / 1000));
+        }
+        resting = false;
+        standby = true;
+        if (!(told & JOB)) continue;
         int64_t t0 = esp_timer_get_time();
         float c;
         if ((!warm_at || t0 - warm_at > 300000000LL) && temperature(&c)) { seeed_epaper_panel_set_external_temperature(s_panel, c); warm_at = t0; }
@@ -169,29 +185,31 @@ void panel_task(void *)
             if (e == ESP_OK) e = seeed_epaper_panel_commit(s_panel, &all, SEEED_EPAPER_REFRESH_GRAY4);
         } else {
             auto show = [&](bool f) {
-                return seeed_epaper_panel_refresh_area(s_panel, &all, s_job.bits, W / 8, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
+                const int y0 = f ? 0 : old1 > old0 ? std::min(old0, s_job.y0) : s_job.y0, y1 = f ? H : std::max(old1, s_job.y1);
+                const seeed_epaper_area_t rows = { 0, static_cast<uint16_t>(y0), W, static_cast<uint16_t>(y1 - y0) };
+                return seeed_epaper_panel_refresh_area(s_panel, &rows, s_job.bits + y0 * (W / 8), W / 8, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
                                                        f ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL);
             };
             e = show(full);
-            if (e != ESP_OK) { ESP_LOGW(TAG, "picture failed (%s), once more", esp_err_to_name(e)); e = show(full = true); }
+            if (e == ESP_OK) { old0 = full ? 0 : s_job.y0; old1 = full ? 0 : s_job.y1; }
+            if (e != ESP_OK) { ESP_LOGW(TAG, "picture failed (%s), once more", esp_err_to_name(e)); e = show(full = true); old0 = old1 = 0; }
         }
         if (e != ESP_OK) ESP_LOGE(TAG, "panel: %s", esp_err_to_name(e));
         s_partials = s_job.gray4 || full ? 0 : s_partials + 1;
         was_gray4 = s_job.gray4;
         need_full = e != ESP_OK || s_job.gray4;
-        standby = true;
-        ESP_LOGI(TAG, "picture %u: %s, %d ms", static_cast<unsigned>(s_job.pic), s_job.gray4 ? "greys" : full ? "full" : "partial",
+        ESP_LOGI(TAG, "picture %u: %s, rows %d to %d, %d ms", static_cast<unsigned>(s_job.pic), s_job.gray4 ? "greys" : full ? "full" : "partial", s_job.y0, s_job.y1,
                  static_cast<int>((esp_timer_get_time() - t0) / 1000));
         if (e == ESP_OK) s_glass = s_job.pic;
         s_busy = false;
     }
 }
 
-void panel_show(const uint8_t *bits, uint32_t pic, bool full, bool gray4)
+void panel_show(const uint8_t *bits, uint32_t pic, bool full, bool gray4, int y0 = 0, int y1 = H)
 {
-    s_job = { bits, pic, full, gray4 };
+    s_job = { bits, pic, full, gray4, y0, y1 };
     s_busy = true;
-    xTaskNotifyGive(s_panel_task);
+    xTaskNotify(s_panel_task, JOB, eSetBits);
 }
 
 /* ---------------- touch and buttons ---------------- */
@@ -254,7 +272,9 @@ void input_task(void *)
         s_finger = t.on && now - t.down_at < 10000;      // longer than that is a drop of water, not a finger
         if (news == ST_TOUCH_DOWN) {
             pic = s_glass;
+            xTaskNotify(s_panel_task, WAKE, eSetBits);
             if (s_finger_down) s_finger_down(t.x0, t.y0, pic);
+            post({ ST_EV_PRESS, static_cast<int16_t>(t.x0), static_cast<int16_t>(t.y0), 0, 0, pic, now, now });
         } else if (news == ST_TOUCH_UP)
             post({ ST_EV_TOUCH, static_cast<int16_t>(t.x0), static_cast<int16_t>(t.y0), static_cast<int16_t>(t.x), static_cast<int16_t>(t.y), pic, t.down_at, now });
     }
@@ -316,7 +336,7 @@ esp_err_t st_panel_init(void)
     bus.max_transfer_sz = W * H / 8;
     ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "SPI");
     spi_device_interface_config_t dev = {};
-    dev.clock_speed_hz = 10 * 1000 * 1000;
+    dev.clock_speed_hz = 2 * 1000 * 1000;           // to ask which controller it is: they answer more slowly than they listen
     dev.spics_io_num = EPD_CS;
     dev.flags = SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_3WIRE;
     dev.queue_size = 4;
@@ -339,6 +359,12 @@ esp_err_t st_panel_init(void)
     c.mirror_x = true;
     ESP_RETURN_ON_ERROR(seeed_epaper_new_panel(SEEED_EPAPER_PANEL_SSD1677, &c, &s_panel), TAG, "panel");
     seeed_epaper_panel_get_model(s_panel, &s_model);
+    // 20 MHz is the SSD1677's limit for writing. The SSD2677 is also read later; Seeed's example does that at 10 MHz.
+    dev.clock_speed_hz = (s_model == SEEED_EPAPER_PANEL_SSD2677 ? 10 : 20) * 1000 * 1000;
+    ESP_RETURN_ON_ERROR(spi_bus_remove_device(spi), TAG, "SPI device");
+    ESP_RETURN_ON_ERROR(spi_bus_add_device(SPI2_HOST, &dev, &spi), TAG, "SPI device");
+    seeed_epaper_panel_set_spi(s_panel, spi);
+    seeed_epaper_panel_set_partial_sync(s_panel, false);      // panel_task sends those rows again with the next picture
     ESP_LOGI(TAG, "panel controller %s", s_model == SEEED_EPAPER_PANEL_SSD2677 ? "SSD2677" : "SSD1677");
     return xTaskCreatePinnedToCore(panel_task, "panel", 6144, nullptr, 5, &s_panel_task, 0) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
@@ -358,7 +384,7 @@ esp_err_t st_input_init(void (*finger_down)(int, int, uint32_t))
 bool st_board_event(st_event_t *e, int wait_ms) { return xQueueReceive(s_events, e, pdMS_TO_TICKS(wait_ms)) == pdTRUE; }
 
 bool st_panel_idle(void) { return !s_busy; }
-void st_panel_mono(const uint8_t *bits, uint32_t pic, bool full) { panel_show(bits, pic, full, false); }
+void st_panel_mono(const uint8_t *bits, uint32_t pic, bool full, int y0, int y1) { panel_show(bits, pic, full, false, y0, y1); }
 void st_panel_gray4(const uint8_t *bits, uint32_t pic) { panel_show(bits, pic, true, true); }
 int st_panel_partials(void) { return s_partials; }
 bool st_board_finger(void) { return s_finger; }
