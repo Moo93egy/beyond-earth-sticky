@@ -7,6 +7,7 @@
 #include <string.h>
 
 #define HEAD_H 52
+#define NEAR 4                   // pixels around a button that still count: half the gap between two rows
 #define SMALL_H 21           // line heights
 #define BODY_H 26
 
@@ -485,11 +486,12 @@ void st_ui_turn(st_ui_t *ui, const mv_view_t *v, int pages)
     ui->at[d].page = (int16_t)p_clamp(ui->at[d].page + pages, 0, p_max(ui->pages - 1, 0));
 }
 
-bool st_ui_find(const st_hits_t *hits, int x, int y, mv_input_t *in)
+static bool find(const st_hits_t *hits, int x, int y, int near, mv_input_t *in)
 {
     for (int i = 0; i < hits->n; i++) {
         const st_hit_t *h = &hits->hit[i];
-        if (x < h->x || y < h->y || x >= h->x + h->w || y >= h->y + h->h) continue;
+        if (x < h->x - near || y < h->y - near || x >= h->x + h->w + near || y >= h->y + h->h + near) continue;
+        if (near && h->in.kind == MV_IN_SCENE) continue;
         *in = h->in;
         if (in->kind == MV_IN_SCENE) {                        // the game thinks in the pixels of its own pictures
             bool map = in->screen == MV_WORLD;
@@ -500,6 +502,8 @@ bool st_ui_find(const st_hits_t *hits, int x, int y, mv_input_t *in)
     }
     return false;
 }
+// A finger that lands in the gap beside a button means the button.
+bool st_ui_find(const st_hits_t *hits, int x, int y, mv_input_t *in) { return find(hits, x, y, 0, in) || find(hits, x, y, NEAR, in); }
 
 /* ---------------- still pictures, in four greys ---------------- */
 void st_ui_splash(const be_game_t *g, bool loaded)

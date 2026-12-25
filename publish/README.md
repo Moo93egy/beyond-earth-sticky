@@ -10,7 +10,7 @@ Before either route: try the image on a real Sticky, take a photo of the game ru
 - [ ] Sleep (hold AI 2 seconds) and wake
 - [ ] Power off and on: the world is still there
 - [ ] Unplug USB, plug it in, install the same image again: the world is still there
-- [ ] Note the device revision and the version, 0.1.1
+- [ ] Note the device revision and the version, 0.1.2
 
 ## Seeed's Sticky Playground
 
@@ -19,7 +19,7 @@ Form: https://www.seeedstudio.com/sticky/playground/firmware/ ("Submit with the 
 
 By hand: a pull request to https://github.com/Seeed-Projects/reterminal-sticky-playground-registry with
 `seeed/firmware.json` in `firmwares/beyond-earth/`, a README with the test results, the photo as `assets/preview.jpg` and
-the image in `firmware/0.1.1/`. `npm run create:manifest -- beyond-earth 0.1.1` writes the manifest.
+the image in `firmware/0.1.2/`. `npm run create:manifest -- beyond-earth 0.1.2` writes the manifest.
 
 ## bmorcelli's Launcher
 
@@ -28,7 +28,7 @@ In the Launcher's settings turn "DeepSleep starts Launcher" off, or waking the g
 
 Catalog: ask in an issue at https://github.com/bmorcelli/Launcher/issues, or publish on M5Burner. An issue needs:
 
-- name and version: Beyond Earth 0.1.1
+- name and version: Beyond Earth 0.1.2
 - category: `seeedstudio-reterminal-sticky`
 - the merged image of the GitHub release (its partition table tells the Launcher to make the `be_world` partition)
 - a cover picture and a short text

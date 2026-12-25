@@ -126,7 +126,7 @@ static void turned(int *x, int *y) { if (st_nav.flip) { *x = ST_W - 1 - *x; *y =
 static void finger_down(int x, int y, uint32_t pic)              // called by the input task
 {
     turned(&x, &y);
-    if (st_nav.volume && st_app_target(x, y, pic)) st_board_play(k_touch);
+    if (st_app_click(x, y, pic) && st_nav.volume) st_board_play(k_touch);
 }
 
 /* ---------------- main ---------------- */
@@ -153,15 +153,16 @@ static void go_sleep(void)
     st_board_sleep();
 }
 
-static void picture(bool full)
+static uint32_t picture(bool full)
 {
     int64_t t0 = now_ms();
     uint32_t pic = st_app_draw();
     st_canvas_to_mono(s_canvas, s_out, !st_nav.flip);
     ESP_LOGI(TAG, "picture %u drawn in %d ms", (unsigned)pic, (int)(now_ms() - t0));
-    if (!full && !memcmp(s_out, s_last, ST_MONO_BYTES)) { st_panel_same(pic); return; }
+    if (!full && !memcmp(s_out, s_last, ST_MONO_BYTES)) { st_panel_same(pic); return pic; }
     uint8_t *t = s_out; s_out = s_last; s_last = t;
     st_panel_mono(s_last, pic, full);
+    return pic;
 }
 
 void app_main(void)
@@ -202,7 +203,8 @@ void app_main(void)
 
     bool first = true;
     uint32_t shown = 0;
-    int64_t battery_at = now_ms();
+    int64_t battery_at = now_ms(), tap_at = 0, lift_at = 0;     // the first touch that waits for its picture
+    uint32_t tap_pic = 0;
     for (;;) {
         st_event_t e;
         bool any = st_board_event(&e, 20);
@@ -213,7 +215,7 @@ void app_main(void)
                 int x0 = e.x0, y0 = e.y0, x1 = e.x1, y1 = e.y1;
                 turned(&x0, &y0);
                 turned(&x1, &y1);
-                st_app_touch(x0, y0, x1, y1, e.pic, now);
+                if (st_app_touch(x0, y0, x1, y1, e.pic, now) && !tap_at) { tap_at = e.down_ms; lift_at = e.up_ms; tap_pic = 0; }
                 break;
             }
             case ST_EV_AI: st_app_button(ST_BTN_AI, now); break;
@@ -232,18 +234,31 @@ void app_main(void)
             }
         }
         if (!st_board_powered() && st_app_may_sleep(now)) st_wants.sleep = true;
+        if (st_board_finger()) st_app_finger(now);
         bool draw = st_app_tick(now);
         if (st_wants.sfx) { play(st_wants.sfx); st_wants.sfx = 0; }
         if (st_wants.sleep) go_sleep();
         if (st_panel_idle()) {
             uint32_t glass = st_panel_glass();
-            if (glass != shown) { shown = glass; st_app_shown(glass, now); }
-            if (draw) {
-                picture(first || st_wants.clean);
-                first = st_wants.clean = false;
+            if (glass != shown) {
+                shown = glass;
+                st_app_shown(glass, now);
+                if (tap_pic && glass >= tap_pic) {
+                    ESP_LOGI(TAG, "touch to picture: %d ms, of these %d ms finger down", (int)(now - tap_at), (int)(lift_at - tap_at));
+                    tap_at = tap_pic = 0;
+                }
             }
+            bool clean = st_app_clean(st_panel_partials(), draw, now);
+            if (draw) {
+                uint32_t pic = picture(first || st_wants.clean || clean);
+                if (tap_at && !tap_pic) tap_pic = pic;
+                first = st_wants.clean = false;
+            } else if (clean) st_panel_mono(s_last, glass, true);        // the same picture again, without the ghosts
         }
-        if (st_wants.save) { st_wants.save = false; if (!world_save()) st_app_toast("Could not save"); }
+        if (st_wants.save && !st_board_finger()) {          // writing holds up the touch sensor
+            st_wants.save = false;
+            if (!world_save()) st_app_toast("Could not save");
+        }
         if (st_wants.settings) { st_wants.settings = false; settings_save(); }
     }
 }

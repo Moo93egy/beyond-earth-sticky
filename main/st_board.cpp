@@ -21,6 +21,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "gt911.h"
+#include "st_touch.h"
 
 namespace {
 
@@ -115,12 +116,12 @@ esp_err_t buzzer_init()
 }
 
 /* ---------------- panel ---------------- */
-constexpr unsigned PARTIAL_LIMIT = 20;            // then one full update clears what is left of older pictures
 seeed_epaper_panel_handle_t s_panel;
 seeed_epaper_panel_model_t s_model = SEEED_EPAPER_PANEL_SSD1677;
 TaskHandle_t s_panel_task;
 std::atomic<bool> s_busy{false};
 std::atomic<uint32_t> s_glass{0};
+std::atomic<int> s_partials{0};
 struct { const uint8_t *bits; uint32_t pic; bool full, gray4; } s_job;
 
 // The room's temperature chooses how the panel is driven. Without the sensor the controller uses its own.
@@ -148,7 +149,6 @@ bool temperature(float *celsius)
 
 void panel_task(void *)
 {
-    unsigned partials = 0;
     bool need_full = true, standby = false, was_gray4 = false;
     int64_t warm_at = 0;
     const seeed_epaper_area_t all = { 0, 0, W, H };
@@ -163,7 +163,7 @@ void panel_task(void *)
         float c;
         if ((!warm_at || t0 - warm_at > 300000000LL) && temperature(&c)) { seeed_epaper_panel_set_external_temperature(s_panel, c); warm_at = t0; }
         esp_err_t e;
-        bool full = s_job.full || need_full || partials >= PARTIAL_LIMIT;
+        bool full = s_job.full || need_full;
         if (s_job.gray4) {
             e = seeed_epaper_panel_write_bitmap_gray4(s_panel, &all, s_job.bits, W / 4);
             if (e == ESP_OK) e = seeed_epaper_panel_commit(s_panel, &all, SEEED_EPAPER_REFRESH_GRAY4);
@@ -176,7 +176,7 @@ void panel_task(void *)
             if (e != ESP_OK) { ESP_LOGW(TAG, "picture failed (%s), once more", esp_err_to_name(e)); e = show(full = true); }
         }
         if (e != ESP_OK) ESP_LOGE(TAG, "panel: %s", esp_err_to_name(e));
-        partials = s_job.gray4 || full ? 0 : partials + 1;
+        s_partials = s_job.gray4 || full ? 0 : s_partials + 1;
         was_gray4 = s_job.gray4;
         need_full = e != ESP_OK || s_job.gray4;
         standby = true;
@@ -198,6 +198,7 @@ void panel_show(const uint8_t *bits, uint32_t pic, bool full, bool gray4)
 QueueHandle_t s_events;
 i2c_master_bus_handle_t s_touch_bus;
 GT911 s_touch;
+std::atomic<bool> s_finger{false};
 void (*s_finger_down)(int, int, uint32_t);
 
 void post(const st_event_t &e) { xQueueSend(s_events, &e, 0); }
@@ -222,11 +223,12 @@ void input_task(void *)
 {
     Key keys[] = { { AI, ST_EV_AI, true, false, false, false, 0, 0 }, { UP, ST_EV_UP, false, false, false, false, 0, 0 }, { DOWN, ST_EV_DOWN, false, false, false, false, 0, 0 } };
     for (Key &k : keys) { k.down = !gpio_get_level(k.pin); k.ready = !k.down; }
-    bool touching = false, touch_ok = s_touch.isReady();
-    int x0 = 0, y0 = 0, x = 0, y = 0, bad = 0;
+    const bool touch_ok = s_touch.isReady();
+    st_touch_t t = {};
+    int x = 0, y = 0, bad = 0;
     uint32_t pic = 0;
     TickType_t next = xTaskGetTickCount();
-    for (int n = 0;; n++) {
+    for (;;) {
         vTaskDelayUntil(&next, pdMS_TO_TICKS(10));
         for (Key &k : keys) {
             const bool on = !gpio_get_level(k.pin);
@@ -234,35 +236,27 @@ void input_task(void *)
             else if (++k.other >= 3) {             // 30 ms the same: not a bounce
                 k.down = on;
                 k.other = 0;
-                if (!on && k.ready && !k.held) post({ k.click, 0, 0, 0, 0, 0 });
+                if (!on && k.ready && !k.held) post({ k.click, 0, 0, 0, 0, 0, 0, 0 });
                 if (!on) k.ready = true;
                 k.held = false;
                 k.pressed = 0;
             }
-            if (k.down && k.hold && k.ready && !k.held && ++k.pressed >= 200) { k.held = true; post({ ST_EV_AI_HOLD, 0, 0, 0, 0, 0 }); }
+            if (k.down && k.hold && k.ready && !k.held && ++k.pressed >= 200) { k.held = true; post({ ST_EV_AI_HOLD, 0, 0, 0, 0, 0, 0, 0 }); }
         }
-        if (n % 2 || !touch_ok) continue;
+        if (!touch_ok) continue;
         GTPoint p = {};
-        const int count = s_touch.read_points(&p, 1);
-        if (count == GT911::kNoUpdate) continue;
-        if (count > 0) {
-            to_picture(p, &x, &y);
-            if (!touching) {
-                touching = true;
-                x0 = x;
-                y0 = y;
-                pic = s_glass;
-                if (s_finger_down) s_finger_down(x0, y0, pic);
-            }
-            bad = 0;
-        } else if (count == 0) {
-            if (touching) post({ ST_EV_TOUCH, static_cast<int16_t>(x0), static_cast<int16_t>(y0), static_cast<int16_t>(x), static_cast<int16_t>(y), pic });
-            touching = false;
-            bad = 0;
-        } else {
-            touching = false;
-            if (++bad == 1 || bad % 500 == 0) ESP_LOGW(TAG, "touch: read failed (%d)", bad);
-        }
+        int count = s_touch.read_points(&p, 1);
+        if (count > 0) to_picture(p, &x, &y);
+        if (count >= 0) bad = 0;
+        else if (count != GT911::kNoUpdate && (++bad == 1 || bad % 500 == 0)) ESP_LOGW(TAG, "touch: read failed (%d)", bad);
+        const int64_t now = esp_timer_get_time() / 1000;
+        const st_touch_news_t news = st_touch_report(&t, count < 0 ? ST_TOUCH_NEWS_NONE : count, x, y, now);
+        s_finger = t.on && now - t.down_at < 10000;      // longer than that is a drop of water, not a finger
+        if (news == ST_TOUCH_DOWN) {
+            pic = s_glass;
+            if (s_finger_down) s_finger_down(t.x0, t.y0, pic);
+        } else if (news == ST_TOUCH_UP)
+            post({ ST_EV_TOUCH, static_cast<int16_t>(t.x0), static_cast<int16_t>(t.y0), static_cast<int16_t>(t.x), static_cast<int16_t>(t.y), pic, t.down_at, now });
     }
 }
 
@@ -366,6 +360,8 @@ bool st_board_event(st_event_t *e, int wait_ms) { return xQueueReceive(s_events,
 bool st_panel_idle(void) { return !s_busy; }
 void st_panel_mono(const uint8_t *bits, uint32_t pic, bool full) { panel_show(bits, pic, full, false); }
 void st_panel_gray4(const uint8_t *bits, uint32_t pic) { panel_show(bits, pic, true, true); }
+int st_panel_partials(void) { return s_partials; }
+bool st_board_finger(void) { return s_finger; }
 uint32_t st_panel_glass(void) { return s_glass; }
 void st_panel_same(uint32_t pic) { s_glass = pic; }
 

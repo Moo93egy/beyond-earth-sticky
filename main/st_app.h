@@ -23,7 +23,11 @@ void st_app_start(bool loaded, uint32_t seed, int64_t now_ms);    // st_game hol
 // A finger went down at x0, y0 and left at x1, y1. pic: number of the picture on the glass when it went down.
 // Returns true if it touched something.
 bool st_app_touch(int x0, int y0, int x1, int y1, uint32_t pic, int64_t now_ms);
-bool st_app_target(int x, int y, uint32_t pic);              // is there something to touch? For the click at once
+bool st_app_target(int x, int y, uint32_t pic);              // is there something to touch?
+bool st_app_click(int x, int y, uint32_t pic);               // a finger went down here: is it worth the click, at once?
+void st_app_finger(int64_t now_ms);                          // a finger is on the glass: the world waits
+// Time for a full, flashing update after so many quick ones? drawing: there is a new picture to show anyway.
+bool st_app_clean(int partials, bool drawing, int64_t now_ms);
 void st_app_button(st_button_t b, int64_t now_ms);
 bool st_app_tick(int64_t now_ms);                            // runs the world; true: draw a new picture when the panel is free
 uint32_t st_app_draw(void);                                  // fills the canvas, returns the number of the picture

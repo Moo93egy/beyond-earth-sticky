@@ -13,11 +13,15 @@
 #include <string.h>
 
 #define PICTURE_MS 5000          // from one step of the world to the next
-#define QUIET_MS   3000          // no step this soon after a touch: the player is reading or aiming
+#define QUIET_MS   4000          // no step this soon after a touch: the player is reading or aiming
 #define TOAST_MS   4000
 #define SAVE_SOON_MS 15000       // after an order
 #define SAVE_EVERY_MS 300000
 #define SWIPE 90
+#define SLIP 24                  // pixels, 2.6 mm: a finger that moved less than this meant the place where it went down
+#define CLEAN_AFTER 20           // quick updates, then a full one clears what is left of older pictures
+#define CLEAN_AT_LAST 40         // that many: even if the player is busy
+#define CLEAN_QUIET_MS 5000
 #define REST_MINUTES 10          // of sleep for one month
 #define REST_MONTHS 24           // at most
 
@@ -28,8 +32,10 @@ st_wants_t st_wants;
 ART_BIG static mv_view_t s_v;
 static st_ui_t s_ui;
 static st_hits_t s_hits[2];      // of the last two pictures
-static uint32_t s_pic, s_answered;    // number of the newest picture; the last picture whose order was carried out
-static bool s_dirty;
+static uint32_t s_pic, s_answered;    // number of the newest picture; the last one drawn before the last touch was obeyed
+static mv_input_t s_last;        // that touch
+static struct { mv_input_t in; uint32_t pic; bool on; } s_click;      // the last touch that clicked
+static bool s_dirty, s_runs;     // s_runs: the clock of the world
 static int s_film;               // pictures left of a launch
 static int64_t s_step_at, s_input_at, s_save_at, s_saved_at, s_toast_until;
 static char s_toast[48], s_report[400];
@@ -44,6 +50,7 @@ void st_app_begin(void)
     memset(&st_wants, 0, sizeof(st_wants));
     s_toast[0] = s_report[0] = 0;
     s_pic = s_answered = 0;
+    s_click.on = false;
     s_film = 0;
     s_save_at = 0;
 }
@@ -127,6 +134,38 @@ bool st_app_target(int x, int y, uint32_t pic)
     return h && st_ui_find(h, x, y, &in);
 }
 
+// E-paper answers late, so people touch once more. As long as the answer is not on the glass, the same touch again means
+// the same order, not a second one. That also keeps two hurried touches from starting a war.
+static bool same(const mv_input_t *a, const mv_input_t *b)
+{
+    return a->kind == b->kind && a->screen == b->screen && a->a == b->a && a->b == b->b &&
+           (a->kind == MV_IN_ROW || a->kind == MV_IN_HELP || a->kind == MV_IN_BACK || a->kind == MV_IN_TAB || a->kind == MV_IN_REALM || a->kind == MV_IN_CARD);
+}
+static bool again(const mv_input_t *in, uint32_t pic)
+{
+    return pic <= s_answered && (same(in, &s_last) || (in->kind == MV_IN_ROW && st_nav.armed_act && st_nav.armed_act == in->a && st_nav.armed_arg == in->b));
+}
+
+bool st_app_click(int x, int y, uint32_t pic)
+{
+    mv_input_t in;
+    const st_hits_t *h = hits_of(pic);
+    if (!h || !st_ui_find(h, x, y, &in) || again(&in, pic)) return false;
+    if (s_click.on && s_click.pic == pic && same(&in, &s_click.in)) return false;       // the first one still waits in line
+    s_click.in = in;
+    s_click.pic = pic;
+    s_click.on = true;
+    return true;
+}
+
+void st_app_finger(int64_t now) { s_input_at = now; }
+
+bool st_app_clean(int partials, bool drawing, int64_t now)
+{
+    if (!drawing && s_runs) return false;        // the next step of the world is a better moment than one more flash
+    return partials >= CLEAN_AT_LAST || (partials >= CLEAN_AFTER && now - s_input_at >= CLEAN_QUIET_MS);
+}
+
 bool st_app_touch(int x0, int y0, int x1, int y1, uint32_t pic, int64_t now)
 {
     const st_hits_t *h = hits_of(pic);
@@ -138,24 +177,25 @@ bool st_app_touch(int x0, int y0, int x1, int y1, uint32_t pic, int64_t now)
         if (h->pages) in = (mv_input_t){ .kind = ST_IN_PAGE, .screen = h->screen, .a = dx < 0 ? 1 : -1 };
         else in = (mv_input_t){ .kind = dx < 0 ? MV_IN_NEXT : MV_IN_PREV, .screen = h->screen };
     } else if (!st_ui_find(h, x0, y0, &in)) return false;
-    else if (in.kind != MV_IN_SCENE) {                                                   // slid off: changed their mind
+    else if (in.kind != MV_IN_SCENE && (abs(dx) > SLIP || abs(dy) > SLIP)) {                                                   // slid off: changed their mind
         mv_input_t up;
-        if (!st_ui_find(h, p_clamp(x1, 0, ST_W - 1), p_clamp(y1, 0, ST_H - 1), &up) || up.kind != in.kind || up.a != in.a || up.b != in.b) return false;
+        if (!st_ui_find(h, p_clamp(x1, 0, ST_W - 1), p_clamp(y1, 0, ST_H - 1), &up) || up.kind != in.kind || up.a != in.a || up.b != in.b) { s_click.on = false; return false; }
     }
+    if (again(&in, pic)) return false;
+    bool late = pic <= s_answered;               // aimed at a picture that did not show yet what the touch before did
+    s_answered = s_pic;
+    s_last = in;
     if (s_report[0]) { s_report[0] = 0; st_nav.sfx = MV_SFX_BACK; after_input(now); return true; }
     if (in.kind == ST_IN_PAGE) {
-        if (in.screen != s_v.screen) return false;
+        if (in.screen != s_v.screen) { sound(MV_SFX_DENY); return false; }
         st_ui_turn(&s_ui, &s_v, in.a);
         st_nav.sfx = MV_SFX_MOVE;
         st_nav.armed_act = 0;
         after_input(now);
         return true;
     }
-    if (in.kind == MV_IN_ROW) {                  // one order for each picture: a second, hurried tap saw nothing new yet
-        if (pic <= s_answered) return false;
-        s_answered = s_pic;
-    }
-    mv_input(&st_nav, &st_game, &in);
+    mv_input(&st_nav, &st_game, &in);            // checks that what was touched is still there
+    if (late && !st_nav.sfx) st_nav.sfx = MV_SFX_DENY;       // it clicked, so say that nothing came of it
     after_input(now);
     return true;
 }
@@ -204,9 +244,9 @@ bool st_app_tick(int64_t now)
 {
     if (st_wants.sleep) return false;
     // the clock runs while the player looks at the world; menus, help and questions stop it
-    bool runs = st_nav.speed && (s_v.is_map || (s_v.is_scene && !s_v.scene_menu)) && !st_nav.help_open && !s_report[0] && s_pic &&
+    s_runs = st_nav.speed && (s_v.is_map || (s_v.is_scene && !s_v.scene_menu)) && !st_nav.help_open && !s_report[0] && s_pic &&
                 !(st_game.decision || st_game.game_over || st_game.ext.ended == 1);
-    if (!runs || s_film) s_step_at = now - PICTURE_MS + QUIET_MS;
+    if (!s_runs || s_film) s_step_at = now - PICTURE_MS + QUIET_MS;
     else if (!s_dirty && now - s_step_at >= PICTURE_MS && now - s_input_at >= QUIET_MS) {
         s_step_at = now;
         for (int i = 0; i < k_months[st_nav.speed] && month(); i++) { }

@@ -22,6 +22,7 @@ Folotoy AI Passport, the ESP-Mosaico and the CardputerZero, with new screens for
   tap only counts once the question is on the glass.
 - Asleep, the last picture stays on the panel. The world goes on by one month for every 10 minutes, two years at most,
   and stops at the first question.
+- A click means that the touch was taken. Until the picture answers, touching the same thing again changes nothing.
 - The world is saved 15 seconds after an order, every 5 minutes, and before sleep.
 - Settings: sound, sleep after 5 or 15 minutes (on battery only), turn the picture around, clean the screen.
 
@@ -53,6 +54,7 @@ It needs a C compiler; the pictures end up in the directory given.
 | `main/st_canvas.c`, `st_scene.c`, `st_ui.c` | drawing for e-paper: text and shapes, map and towns in ink, the screens |
 | `main/st_app.c` | the game without the board: clock, touches, pictures |
 | `main/st_slots.c` | two copies of the saved world, safe against power cuts |
+| `main/st_touch.c` | whole touches from the reports of the sensor |
 | `main/st_board.cpp`, `main.c` | panel, touch, keys, buzzer, battery, sleep, storage |
 
 The save format is version 7. The loader also accepts versions 4 to 6; the tests open 24 worlds of version 4.

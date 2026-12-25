@@ -7,6 +7,7 @@ SIM="main/game/be_sim.c main/game/be_era.c"
 ( cc $F $SIM tests/test_sim.c -lm -o "$T/sim" && "$T/sim" && : > "$T/sim.ok" ) > "$T/sim.log" 2>&1 &
 ( cc $F $SIM tests/test_save.c -lm -o "$T/save" && "$T/save" tests/worlds-v4.bin && : > "$T/save.ok" ) > "$T/save.log" 2>&1 &
 ( cc $F main/st_slots.c tests/test_slots.c -o "$T/slots" && "$T/slots" && : > "$T/slots.ok" ) > "$T/slots.log" 2>&1 &
+( cc $F main/st_touch.c tests/test_touch.c -o "$T/touch" && "$T/touch" && : > "$T/touch.ok" ) > "$T/touch.log" 2>&1 &
 [ -n "$1" ] && mkdir -p "$1"
 ( for f in main/game/*.c main/mv_view.c main/st_canvas.c main/st_font_data.c main/st_scene.c main/st_ui.c main/st_app.c tests/test_ui.c; do echo "$f"; done |
     xargs -P 4 -I{} sh -c 'cc '"$F"' -c "$1" -o "'"$T"'/$(basename "$1").o"' _ {} && cc $F "$T"/*.c.o -lm -o "$T/ui" ) > "$T/build.log" 2>&1 &
@@ -22,5 +23,5 @@ import glob, os, sys
 from PIL import Image
 for p in glob.glob(sys.argv[1] + "/*/*.pgm"): Image.open(p).save(p[:-3] + "png"); os.remove(p)' "$1"
 BAD=0
-for t in sim save slots play screens random; do [ -f "$T/$t.ok" ] && tail -n 1 "$T/$t.log" || { BAD=1; echo "== $t FAILED"; sort "$T/$t.log" | uniq -c | sort -rn | head -n 60; }; done
+for t in sim save slots touch play screens random; do [ -f "$T/$t.ok" ] && tail -n 1 "$T/$t.log" || { BAD=1; echo "== $t FAILED"; sort "$T/$t.log" | uniq -c | sort -rn | head -n 60; }; done
 exit $BAD

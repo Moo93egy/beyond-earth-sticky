@@ -248,6 +248,44 @@ static void first_minutes(void)
         CHECK(st_game.nation[0].war & 2);
         shot_over("war");
     } else CHECK(!"no war row");
+    /* quick touches: another row counts at once, the same one again is no second order and does not click */
+    open_screen(MV_SETTINGS, 0);
+    if (find_row("Sound", &x, &y)) {
+        uint32_t seen = s_on_glass;
+        int x2, y2, vol = st_nav.volume, flip;
+        CHECK(st_app_click(x, y, seen) && !st_app_click(x, y, seen));       // the second one while the first waits in line
+        CHECK(st_app_touch(x, y, x + 20, y + 15, seen, s_now += 200));      // a finger that slips a little
+        CHECK(st_nav.volume != vol);
+        CHECK(!st_app_click(x, y, seen) && !st_app_touch(x, y, x, y, seen, s_now += 200) && st_nav.volume != vol);
+        s_boxes = 0; s_look = true; st_app_draw(); s_look = false;           // on its way to the panel
+        x2 = y2 = -1;
+        for (int i = 0; i < s_boxes; i++) if (!strncmp(s_box[i].s, "Turn", 4)) { x2 = s_box[i].x + 10; y2 = s_box[i].y + 5; }
+        CHECK(x2 >= 0);
+        flip = st_nav.flip;
+        CHECK(st_app_click(x2, y2, seen) && st_app_touch(x2, y2, x2, y2, seen, s_now += 200) && st_nav.flip != flip);
+        st_nav.flip = flip;
+        draw();
+        CHECK(st_app_click(x, y, s_on_glass));                               // the answer is there: now it counts again
+        touch(x, y); CHECK(st_nav.volume == vol);
+        seen = s_on_glass;                                                   // gone to another screen meanwhile: it says no
+        st_nav.volume = 1;
+        st_app_touch(30, 20, 30, 20, seen, s_now += 200);
+        CHECK(view()->screen != MV_SETTINGS);
+        st_wants.sfx = 0;
+        st_app_touch(x2, y2, x2, y2, seen, s_now += 200);
+        CHECK(st_wants.sfx == MV_SFX_DENY);
+        draw();
+    } else CHECK(!"no sound row");
+    /* the world waits for the finger, and the flashing update for a quiet moment */
+    st_nav.depth = 0; st_nav.speed = 1; st_game.decision = 0; draw();
+    m0 = st_game.months;
+    for (int i = 0; i < 40; i++) { s_now += 500; st_app_finger(s_now); if (st_app_tick(s_now)) draw(); }
+    CHECK(st_game.months == m0);
+    CHECK(!st_app_clean(20, true, s_now + 1000) && st_app_clean(20, true, s_now + 5000) && !st_app_clean(19, true, s_now + 60000) && st_app_clean(40, true, s_now));
+    CHECK(!st_app_clean(40, false, s_now + 60000));              // the clock runs: with the next picture
+    st_nav.speed = 0; st_app_tick(s_now);
+    CHECK(st_app_clean(20, false, s_now + 5000));
+    st_nav.speed = 1;
     /* sleep */
     st_nav.depth = 0; st_nav.help_open = false; st_game.decision = 0;
     st_ui_sleep(&st_game, &st_nav); picture("sleep", true);
@@ -282,7 +320,7 @@ static void random_player(void)
         for (int k = 0; k < 9 && i % 5 && (py < 54 || !st_app_target(px, py, s_on_glass) || (px < 392 && view()->scene_menu)); k++) { px = rand() % ST_W; py = rand() % ST_H; }
         s_now += rand() % 5 ? rand() % 900 : 5000 + rand() % 6000;
         if (rand() % 20 == 0) st_app_button((st_button_t)(rand() % 3), s_now);
-        else if (rand() % 9 == 0) st_app_touch(30, 20, 30, 20, s_on_glass, s_now);
+        else if (rand() % (st_nav.depth > 3 ? 3 : 9) == 0) st_app_touch(30, 20, 30, 20, s_on_glass, s_now);
         else st_app_touch(px, py, rand() % 12 ? px : rand() % ST_W, py, s_on_glass - (rand() % 8 == 0), s_now);
         if (st_wants.sleep) { st_wants.sleep = false; st_app_rested((uint32_t)rand() % 300); }
         if (st_app_tick(s_now) && rand() % 4) draw();
