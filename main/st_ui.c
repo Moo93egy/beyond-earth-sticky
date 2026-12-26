@@ -2,6 +2,7 @@
 #include "st_ui.h"
 #include "be_art.h"
 #include "be_paint.h"
+#include "st_art.h"
 #include "st_scene.h"
 #include <stdio.h>
 #include <string.h>
@@ -101,9 +102,10 @@ static void header(const be_game_t *g, const mv_nav_t *nav, const mv_view_t *v)
 
 /* ---------------- rows ---------------- */
 static const st_font_t *row_font(const mv_row_t *r) { return r->kind == MV_ROW_ACTION || r->color == MV_C_N0 ? &st_font_bold : &st_font_body; }
+enum { ICON = 36, ICON_W = ICON + 12 };
 static int text_space(const mv_row_t *r, int w)              // for the label of an order or a number row
 {
-    int tw = w - (r->kind == MV_ROW_ACTION ? 32 : 16);
+    int tw = w - (r->kind == MV_ROW_ACTION ? 32 : 16) - (r->icon ? ICON_W : 0);
     if (r->bar >= 0) return tw - w * 2 / 5 - 52;
     if (r->value[0]) tw -= st_text_width(&st_font_bold, r->value) + 14;
     return nation_of(r->color) >= 0 ? tw - 26 : tw;
@@ -121,7 +123,7 @@ static int row_height(const mv_row_t *r, int w)
                              + (r->hint[0] ? SMALL_H * st_text_wrap(0, 0, w - 16, SMALL_H, 0, &st_font_small, r->hint, 0, false) : 0);
     case MV_ROW_ACTION: {
         int h = 26 + BODY_H;
-        if (r->hint[0]) h = 20 + BODY_H + SMALL_H * st_text_wrap(0, 0, w - 32, SMALL_H, 0, &st_font_small, r->hint, 0, false);
+        if (r->hint[0]) h = 20 + BODY_H + SMALL_H * st_text_wrap(0, 0, w - 32 - (r->icon ? ICON_W : 0), SMALL_H, 0, &st_font_small, r->hint, 0, false);
         return p_max(h, 56) + more_lines(r, w) * BODY_H + 8;                             // 8: gap to the next one
     }
     default: return more_lines(r, w) * BODY_H + (r->hint[0] ? BODY_H + 6 + SMALL_H * st_text_wrap(0, 0, w - 16, SMALL_H, 0, &st_font_small, r->hint, 0, false) : BODY_H + 8);
@@ -150,8 +152,10 @@ static void draw_row(const mv_row_t *r, int x, int y, int w)
         else st_box(x, y, w, h, 8, r->color == MV_C_BAD ? 4 : 2, ST_BLACK);
         hit(x, y, w, h, MV_IN_ROW, r->act, r->arg);
         tx = x + 16; tw = w - 32;
+        if (r->icon) { st_art_icon(x + 12, y + (h - ICON) / 2, ICON, r->icon, r->armed); tx += ICON_W; tw -= ICON_W; }
         ty = y + (r->hint[0] ? 9 : (h - BODY_H * (1 + more_lines(r, w))) / 2 + 1);
     }
+    int hx = tx;
     const char *value = r->value;
     if (r->color == MV_C_ACCENT && s_v->screen == MV_RESEARCH && action) value = "AIM";
     if (r->bar >= 0) {                                       // label, bar, number
@@ -170,7 +174,7 @@ static void draw_row(const mv_row_t *r, int x, int y, int w)
         if (n >= 0) { st_scene_marker(tx + 8, ty + 13, 7, n); tx += 26; tw -= 26; }
         st_text_wrap(tx, ty, tw, BODY_H, 0, row_font(r), r->text, fg, true);
     }
-    if (r->hint[0]) st_text_wrap(action ? x + 16 : x + 8, ty + BODY_H * (1 + more_lines(r, w)), w - (action ? 32 : 16), SMALL_H, 0, &st_font_small, r->hint, fg, true);
+    if (r->hint[0]) st_text_wrap(hx, ty + BODY_H * (1 + more_lines(r, w)), x + w - (action ? 16 : 8) - hx, SMALL_H, 0, &st_font_small, r->hint, fg, true);
 }
 
 // Puts the rows into columns, then the columns on pages. Returns the pages. A headline stays with what follows it.
@@ -415,13 +419,115 @@ static void chart_screen(const be_game_t *g, const mv_view_t *v)
     }
 }
 
-static void choice_screen(const mv_view_t *v)                // a decision, or the goal is reached: big words, big buttons
+// words in the middle of a box, as large as they fit
+static void big_text(int x, int y, int w, int h, const char *s)
 {
+    static const struct { const st_font_t *f; int lh; } size[3] = { { &st_font_title, 38 }, { &st_font_bold, 30 }, { &st_font_body, 25 } };
+    int k = 0, lines;
+    while ((lines = st_text_wrap(0, 0, w, size[k].lh, 0, size[k].f, s, 0, false)) * size[k].lh > h && k < 2) k++;
+    st_text_wrap(x, y + p_max((h - lines * size[k].lh) / 2, 0), w, size[k].lh, 0, size[k].f, s, ST_BLACK, true);
+}
+
+static void ending_screen(const be_game_t *g, const mv_view_t *v)
+{
+    st_art(10, HEAD_H + 8, 380, 322, st_art_ending(g->era, g->ext2.ending), g->era);
+    big_text(406, HEAD_H + 8, 384, 322, v->body);
+    for (int i = 0; i < v->n_rows && i < 2; i++) {
+        button(10 + i * 396, 392, 384, 80, v->rows[i].text, i == 0);
+        hit(10 + i * 396, 392, 384, 80, MV_IN_ROW, v->rows[i].act, v->rows[i].arg);
+    }
+}
+
+static void fallen_screen(st_ui_t *ui, const be_game_t *g, const mv_view_t *v)
+{
+    st_art(10, HEAD_H + 8, 380, 412, ST_PIC_RUIN, g->era);
+    int y = HEAD_H + 8 + BODY_H * st_text_wrap(406, HEAD_H + 8, 384, BODY_H, 0, &st_font_body, v->body, ST_BLACK, true) + 10;
+    rows(ui, v, 406, y, 384, 1, 0);
+}
+
+static void face_top(const be_game_t *g, const mv_view_t *v, int n, bool speech)     // a ruler, and what there is to say
+{
+    enum { X = 14, Y = HEAD_H + 8, S = 96, TX = X + S + 34 };
+    st_art_ruler(X, Y, S, g, n);
+    if (!speech) { st_text_wrap(X + S + 16, Y + 4, ST_W - X - S - 28, BODY_H, 0, &st_font_body, v->body, ST_BLACK, true); return; }
+    st_box(TX, Y + 14, ST_W - TX - 12, 78, 16, 3, ST_BLACK);
+    st_triangle(TX + 3, Y + 38, TX + 3, Y + 64, TX - 20, Y + 56, ST_BLACK);
+    st_triangle(TX + 4, Y + 42, TX + 4, Y + 60, TX - 13, Y + 55, ST_WHITE);
+    big_text(TX + 20, Y + 20, ST_W - TX - 52, 66, v->body);
+}
+
+static void rival_cards(const be_game_t *g, const mv_view_t *v)
+{
+    enum { X = 6, Y0 = 114, W = 788, H = 112, STEP = 121, S = 90 };
+    int32_t us[3], th[3];
+    art_stat_values(g, 0, us);
+    for (int i = 0; i < v->n_rows && i < 3; i++) {
+        const mv_row_t *r = &v->rows[i];
+        int y = Y0 + i * STEP, n = nation_of(r->color);
+        if (r->kind != MV_ROW_ACTION || n < 0) { draw_row(r, X, y, W); continue; }
+        st_box(X, y, W, H, 12, r->vcolor == MV_C_BAD ? 5 : 3, ST_BLACK);
+        hit(X, y, W, H, MV_IN_ROW, r->act, r->arg);
+        st_art_ruler(X + 12, y + 6, S - 2, g, n);
+        int tx = X + S + 26, vw = st_text_width(&st_font_bold, r->value);
+        st_scene_marker(tx + 8, y + 22, 7, n);
+        st_text_fit(tx + 26, y + 9, 300, &st_font_bold, r->text, ST_BLACK);
+        st_text_fit(tx, y + 38, 410, &st_font_small, r->hint, ST_BLACK);
+        // state at the right
+        bool war = r->vcolor == MV_C_BAD;
+        st_round(X + W - 60 - vw, y + 10, vw + 24, 30, 8, war ? ST_BLACK : ST_WHITE);
+        st_box(X + W - 60 - vw, y + 10, vw + 24, 30, 8, 2, ST_BLACK);
+        st_text(X + W - 48 - vw, y + 12, &st_font_bold, r->value, war ? ST_WHITE : ST_BLACK);
+        arrow(X + W - 18, y + H / 2, 11, 1, ST_BLACK);
+        // opinion from -100 to 100, with the middle marked; then what they have beside what we have
+        char t[40];
+        int bx = tx + 82, by = y + 70, bw = 220, op = g->nation[n].rel[0], half = bw / 2;
+        st_text(tx, by - 4, &st_font_small, "Opinion", ST_BLACK);
+        st_box(bx, by, bw, 14, 0, 2, ST_BLACK);
+        if (op > 0) st_fill(bx + half, by + 3, (half - 3) * op / 100, 8, ST_BLACK);
+        else for (int k = 0; k < (half - 3) * -op / 100; k++) if (k % 3) st_fill(bx + half - k, by + 3, 1, 8, ST_BLACK);
+        st_fill(bx + half - 1, by - 4, 3, 22, ST_BLACK);
+        snprintf(t, sizeof(t), "%+d", op);
+        st_text(bx + bw + 10, by - 4, &st_font_small_bold, t, ST_BLACK);
+        art_stat_values(g, n, th);
+        static const char *const what[2] = { "Army", "People" };
+        for (int k = 0; k < 2; k++) {
+            char a[12], b[12];
+            art_fmt_num(a, sizeof(a), th[1 - k]); art_fmt_num(b, sizeof(b), us[1 - k]);
+            snprintf(t, sizeof(t), "%s, ours %s", a, b);
+            st_text(X + 536, y + 52 + k * 24, &st_font_small, what[k], ST_BLACK);
+            st_text(X + 600, y + 52 + k * 24, &st_font_small_bold, t, ST_BLACK);
+        }
+    }
+}
+
+static void ways_screen(const mv_view_t *v)                  // eight cards, a full medal for what is reached
+{
+    enum { W = 390, H = 100, STEP = 104 };
+    for (int i = 0; i < v->n_rows && i < 8; i++) {
+        const mv_row_t *r = &v->rows[i];
+        int x = 6 + i / 4 * (W + 8), y = HEAD_H + 6 + i % 4 * STEP;
+        bool done = r->color == MV_C_GOOD, go = r->kind == MV_ROW_ACTION;
+        st_box(x, y, W, H, 10, go ? 4 : 2, ST_BLACK);
+        if (done) st_round(x, y, 58, H, 10, ST_BLACK);
+        st_art_icon(x + 11, y + 32, ICON, done ? MV_I_STAR : go ? MV_I_ROCKET : MV_I_CUP, done);
+        st_text_fit(x + 68, y + 6, W - 78, &st_font_bold, r->text, ST_BLACK);
+        st_text_wrap(x + 68, y + 31, W - 78, 19, 2, &st_font_small, r->hint, ST_BLACK, true);
+        if (!r->value[0]) { if (go) hit(x, y, W, H, MV_IN_ROW, r->act, r->arg); continue; }
+        int vw = st_text_width(&st_font_small_bold, r->value);
+        st_text(x + W - 12 - vw, y + 74, &st_font_small_bold, r->value, ST_BLACK);
+        bar(x + 68, y + 77, W - 68 - vw - 24, 13, r->bar);
+        if (go) hit(x, y, W, H, MV_IN_ROW, r->act, r->arg);
+    }
+}
+
+static void choice_screen(const be_game_t *g, const mv_view_t *v)      // a decision: a picture, big words, big buttons
+{
+    int pic = st_art_decision(g), d = g->decision, face = d >= BE_D_LOAN_DUE && d <= BE_D_WEDDING && g->d_a > 0 && g->d_a < BE_NATIONS ? g->d_a : 0;
     int bh = 86, top = ST_H - 8 - v->n_rows * (bh + 8);
-    const st_font_t *f = &st_font_title;
-    int lh = 38, lines = st_text_wrap(0, 0, 744, lh, 0, f, v->body, 0, false);
-    if (lines * lh > top - HEAD_H - 16) { f = &st_font_body; lh = 30; lines = st_text_wrap(0, 0, 744, lh, 0, f, v->body, 0, false); }
-    st_text_wrap(28, HEAD_H + (top - HEAD_H - lines * lh) / 2, 744, lh, 0, f, v->body, ST_BLACK, true);
+    int x = 28, h = top - HEAD_H - 16;
+    if (face) { st_art_ruler(14, HEAD_H + 8, h * 8 / 9, g, face); x = 14 + h * 8 / 9 + 24; }
+    else if (pic) { st_art(12, HEAD_H + 8, 256, h, pic, g->era); x = 292; }
+    big_text(x, HEAD_H + 8, ST_W - 24 - x, h, v->body);
     for (int i = 0; i < v->n_rows; i++) {
         const mv_row_t *r = &v->rows[i];
         int y = top + i * (bh + 8);
@@ -437,6 +543,9 @@ static void list_screen(st_ui_t *ui, const be_game_t *g, const mv_view_t *v)
     int y = HEAD_H + 10;
     if (v->tab >= 0) { tabs(v); y = 116; }
     if (v->chart) { chart_screen(g, v); return; }
+    if (v->screen == MV_REALM && v->tab == 2) { rival_cards(g, v); return; }
+    if (v->screen == MV_WAYS) { ways_screen(v); return; }
+    if (v->screen == MV_RIVAL || v->screen == MV_DEAL) { face_top(g, v, v->arg & 3, v->screen == MV_DEAL); rows(ui, v, 8, HEAD_H + 126, 386, 2, 12); return; }
     if (v->body[0]) y += BODY_H * st_text_wrap(14, y, 772, BODY_H, 0, &st_font_body, v->body, ST_BLACK, true) + 10;
     rows(ui, v, 8, y, 386, 2, 12);
 }
@@ -466,7 +575,9 @@ void st_ui_draw(st_ui_t *ui, const be_game_t *g, const mv_nav_t *nav, const mv_v
     if (v->is_map) map_screen(ui, g, v);
     else if (v->scene_menu) sheet_screen(ui, g, v);
     else if (v->is_scene) town_screen(ui, g, v);
-    else if (v->screen == MV_DECISION || v->screen == MV_ENDING) choice_screen(v);
+    else if (v->screen == MV_DECISION) choice_screen(g, v);
+    else if (v->screen == MV_ENDING) ending_screen(g, v);
+    else if (v->screen == MV_GAMEOVER) fallen_screen(ui, g, v);
     else list_screen(ui, g, v);
     if (report && report[0]) popup(report, "Touch to go on");
     else if (v->help[0]) popup(v->help, "Touch to close");

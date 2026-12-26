@@ -13,6 +13,7 @@ typedef enum {
     MV_SETTINGS, MV_HELP, MV_CONFIRM_NEW, MV_DECISION, MV_GAMEOVER, MV_ACHIEVEMENTS, MV_PERSON_DECIDE,
     MV_COLONY, MV_SETTLERS, MV_HEROES,
     MV_RESEARCH, MV_LAWS, MV_BUILD, MV_WORKS, MV_CHART, MV_FAMILIES, MV_RUNS, MV_ENDING,
+    MV_DEAL, MV_WAYS,
     MV_SCREEN_COUNT
 } mv_screen_t;
 
@@ -21,6 +22,9 @@ typedef enum { MV_C_TEXT = 0, MV_C_GOOD, MV_C_BAD, MV_C_ACCENT, MV_C_DIM, MV_C_S
 
 typedef enum { MV_ROW_STAT = 0, MV_ROW_ACTION, MV_ROW_HEAD, MV_ROW_INFO } mv_row_kind_t;
 
+typedef enum { MV_I_NONE = 0, MV_I_COIN, MV_I_GIFT, MV_I_SCROLL, MV_I_SWORDS, MV_I_ROCKET, MV_I_BOOK, MV_I_TEMPLE, MV_I_CUP, MV_I_CHART, MV_I_HOUSE,
+               MV_I_PERSON, MV_I_STAR, MV_I_SCALES, MV_I_SPEED, MV_I_GEAR, MV_I_LIST, MV_I_COUNT } mv_icon_t;
+
 typedef struct {
     char text[64];
     char value[20];
@@ -28,6 +32,7 @@ typedef struct {
     uint8_t kind;        // mv_row_kind_t; only MV_ROW_ACTION rows can be tapped
     uint8_t color;       // mv_color_t for the text
     uint8_t vcolor;      // mv_color_t for the value / bar
+    uint8_t icon;        // mv_icon_t, a small picture at the left
     bool armed;          // tapped once, waits for the confirming tap
     int16_t act, arg;    // what a tap does
     char hint[96];       // second line of the row
@@ -88,7 +93,7 @@ typedef struct {
     uint32_t score;
     uint16_t year;
     uint8_t era;
-    uint8_t won;         // bit 0: colony goal, bit 1: every rival conquered; 0 = the realm fell
+    uint8_t won;         // bit n - 1: ending n of be_end_t; 0 = the realm fell
 } mv_run_t;
 
 typedef struct {

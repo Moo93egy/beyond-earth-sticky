@@ -168,21 +168,38 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
     s_dir = dir;
     for (int k = 0; k < 4; k++) { open_screen(MV_REALM, k); snprintf(t, sizeof(t), "e%d-realm%d", era, k); all_pages(t); }
     for (int k = 0; k < 4; k++) { open_screen(MV_CHART, k); snprintf(t, sizeof(t), "e%d-chart%d", era, k); shot(t); }
-    for (int k = 1; k < BE_NATIONS; k++) { open_screen(MV_RIVAL, k); all_pages(N("rival")); }
+    for (int k = 1; k < BE_NATIONS; k++) { open_screen(MV_RIVAL, k); all_pages(N("rival")); for (int q = 0; q < BE_G_COUNT; q++) { open_screen(MV_DEAL, k | q << 2); all_pages(N("deal")); } }
     static const struct { int scr; const char *name; } more[] = { { MV_CHRONICLE, "chronicle" }, { MV_ACHIEVEMENTS, "achievements" },
         { MV_RESEARCH, "research" }, { MV_LAWS, "laws" }, { MV_FAMILIES, "families" }, { MV_HEROES, "heroes" }, { MV_SETTINGS, "settings" },
-        { MV_HELP, "help" }, { MV_RUNS, "runs" }, { MV_CONFIRM_NEW, "new" } };
+        { MV_WAYS, "ways" }, { MV_HELP, "help" }, { MV_RUNS, "runs" }, { MV_CONFIRM_NEW, "new" } };
     for (size_t k = 0; k < sizeof(more) / sizeof(more[0]); k++) { open_screen(more[k].scr, 0); all_pages(N(more[k].name)); }
-    for (int d = 1; d < 32; d++) {                       // all questions
+    for (int d = 1; d < BE_D_COUNT; d++)
+        for (int a = 0; a < (d == BE_D_AGE ? BE_AGE_COUNT : d == BE_D_PLOT ? BE_CHAPTERS : d >= BE_D_LOAN_DUE && d <= BE_D_FREEDOM ? BE_NATIONS : 1); a++) {     // all questions
         st_nav.depth = 0;
         st_game.decision = (uint8_t)d;
-        st_game.d_a = 0; st_game.d_b = 1;
+        if (!a && (d == BE_D_AGE || (d >= BE_D_LOAN_DUE && d <= BE_D_FREEDOM))) continue;
+        st_game.d_a = (uint8_t)a; st_game.d_b = 1;
         if (!be_decision_option(&st_game, 0)[0]) continue;
         snprintf(t, sizeof(t), "e%d-decision%d", era, d);
         look(t);
-        if (d < 5) { check_targets(t); picture(t, false); }
+        if (a <= 1 || d == BE_D_AGE) { check_targets(t); picture(t, false); }
     }
     st_game.decision = 0;
+    for (int e = 1; e < BE_END_COUNT; e++) {             // all endings
+        st_nav.depth = 0; st_game.ext.ended = 1; st_game.ext2.ending = (uint8_t)e;
+        snprintf(t, sizeof(t), "e%d-ending%d", era, e);
+        look(t); check_targets(t); picture(t, false);
+    }
+    st_game.ext.ended = 2;
+    for (int a = 0; a < BE_AGE_COUNT; a++) {             // the map and a town in all ages
+        st_game.ext4.age = (uint8_t)a; st_game.ext4.age_left = 60;
+        st_game.ext4.sea = a == BE_AGE_SEAS ? 10 : 0;
+        snprintf(t, sizeof(t), "e%d-map-age%d", era, a);
+        look(t); picture(t, false);
+        for (int i = 0; i < BE_CITIES; i++) if (st_game.city[i].used && st_game.city[i].owner == BE_PLAYER && st_game.city[i].site == BE_SITE_EARTH) {
+            open_screen(MV_TOWN, i); snprintf(t, sizeof(t), "e%d-town-age%d", era, a); look(t); picture(t, false); st_nav.depth = 0; break;
+        }
+    }
 }
 
 static void first_minutes(void)
@@ -204,12 +221,14 @@ static void first_minutes(void)
     uint32_t m0 = st_game.months;
     for (int i = 0; i < 40; i++) { s_now += 500; if (st_app_tick(s_now)) draw(); }
     CHECK(st_game.months - m0 >= 4 && st_game.months - m0 <= 5);      // slow: a month a picture, one each 4 s
+    st_game.decision = 0; draw();
     touch(660, 25); CHECK(st_nav.speed == 2);
     m0 = st_game.months;
     for (int i = 0; i < 42; i++) { s_now += 500; st_game.decision = 0; if (st_app_tick(s_now)) draw(); }
     CHECK(st_game.months - m0 >= 12 && st_game.months - m0 <= 15);
     int home = -1, x, y;
     for (int i = 0; i < BE_CITIES && home < 0; i++) if (st_game.city[i].used && st_game.city[i].owner == BE_PLAYER) home = i;
+    st_game.decision = 0; draw();
     st_scene_map_city(&st_game, home, &x, &y);
     touch(x, y + 52); CHECK(st_nav.sel[0] == home);
     touch(x, y + 52); CHECK(view()->screen == MV_TOWN && st_nav.help_open);
@@ -235,7 +254,7 @@ static void first_minutes(void)
     touch(680, 440); CHECK(view()->screen == MV_REALM);
     shot("realm");
     /* two hurried taps must not start a war: the second one came before the question was on the glass */
-    open_screen(MV_RIVAL, 1);
+    open_screen(MV_DEAL, 1 | BE_G_THREAT << 2);
     if (find_row("Declare war", &x, &y)) {
         uint32_t seen = s_on_glass;
         CHECK(st_app_touch(x, y, x, y, seen, s_now += 300));
@@ -294,7 +313,7 @@ static void first_minutes(void)
         st_app_touch(x, y, x, y, s_on_glass, s_now += 100);
         draw();
     }
-    open_screen(MV_RIVAL, 1);
+    open_screen(MV_DEAL, 1 | BE_G_THREAT << 2);
     if (st_game.nation[0].war & 2) st_game.nation[0].war &= ~2, st_game.nation[1].war &= ~1, draw();
     if (find_row("Declare war", &x, &y)) {                      // what cannot be undone waits until the finger leaves in the same place
         st_app_press(x, y, s_on_glass, s_now += 200); st_app_touch(x, y, x, y, s_on_glass, s_now += 100); draw();
@@ -332,7 +351,7 @@ static void every_screen(void)
     s_dir = dir;
     CHECK(colonies >= 8);
     st_nav.depth = 0; st_game.game_over = 0; st_game.ext.ended = 1; st_game.ext2.ending = 1; mv_check_run(&st_nav, &st_game); shot("ending");
-    st_game.ext.ended = 2; st_game.game_over = 1; mv_check_run(&st_nav, &st_game); shot("gameover");
+    st_game.ext.ended = 2; st_game.game_over = 1; st_game.ext4.lost_to = 2; st_game.ext2.won = 5; mv_check_run(&st_nav, &st_game); shot("gameover");
 }
 
 static void random_player(void)
@@ -342,7 +361,7 @@ static void random_player(void)
     int late = 0;
     int screens[MV_SCREEN_COUNT] = { 0 };
     st_app_begin(); st_app_start(false, 99, s_now); draw();
-    for (int i = 0; i < 6000; i++) {
+    for (int i = 0; i < 12000; i++) {
         int px = rand() % ST_W, py = rand() % ST_H;
         for (int k = 0; k < 9 && i % 5 && (py < 54 || !st_app_target(px, py, s_on_glass) || (px < 392 && view()->scene_menu)); k++) { px = rand() % ST_W; py = rand() % ST_H; }
         s_now += rand() % 5 ? rand() % 900 : 5000 + rand() % 6000;
@@ -365,7 +384,7 @@ static void random_player(void)
     printf("random player: %d of %d screens, year %d\n", seen, MV_SCREEN_COUNT, late);
     for (int i = 0; i < MV_SCREEN_COUNT; i++) printf("%d ", screens[i]);
     printf("\n");
-    CHECK(seen > 15);
+    CHECK(seen > 15 && screens[MV_DEAL] + screens[MV_RIVAL] + screens[MV_REALM] > 0);
 }
 
 // what: play, screens, random; then a directory for the pictures

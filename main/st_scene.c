@@ -2,6 +2,7 @@
 // Towns are painted by game/ in colour and turned into ink here; the world map is drawn as an ink map of its own,
 // because a small colour map full of texture does not survive the way to black and white.
 #include "st_scene.h"
+#include "st_art.h"
 #include "be_art.h"
 #include "be_paint.h"
 #include <stdio.h>
@@ -108,6 +109,55 @@ static void shore(const be_game_t *g)
     for (int i = 0; i < ST_MAP_W * ST_MAP_H; i++) s_shore[i] = (uint8_t)(off[i] | (land[i] ? LAND_BIT : 0));
 }
 
+static bool open_sea(int cx, int cy, int r)             // nothing but water around this place, and no colony's picture
+{
+    if (cx < r || cy < r || cx >= ST_MAP_W - r || cy >= ST_MAP_H - 24 - r || (cx > ST_MAP_W - 60 - r && cy < 100 + r) || (cx < 240 + r && cy < 54 + r)) return false;
+    for (int y = cy - r; y <= cy + r; y += 6)
+        for (int x = cx - r; x <= cx + r; x += 6) if (s_shore[y * ST_MAP_W + x] >= LAND_BIT || s_shore[y * ST_MAP_W + x] < 6) return false;
+    return true;
+}
+static void sea_line(int x, int y, int w, int h, int grey) { for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) ink(x + i, y + j, grey); }
+
+// what a map maker puts where he knows nothing: a compass and a sea serpent
+static void sea_signs(const be_game_t *g)
+{
+    int at[2][2] = { { -1, 0 }, { -1, 0 } }, r[2] = { 28, 26 };
+    for (int k = 0; k < 2; k++) {
+        uint32_t best = 0;
+        for (int y = 30; y < ST_MAP_H - 30; y += 12)
+            for (int x = 30; x < ST_MAP_W - 30; x += 12) {
+                uint32_t h = p_hash((uint32_t)x, (uint32_t)y, g->map_seed + (uint32_t)k) | 1u;
+                if (h <= best || (k && at[0][0] >= 0 && (x - at[0][0]) * (x - at[0][0]) + (y - at[0][1]) * (y - at[0][1]) < 120 * 120) || !open_sea(x, y, r[k])) continue;
+                best = h; at[k][0] = x; at[k][1] = y;
+            }
+    }
+    if (at[0][0] >= 0) {                                 // the compass: eight rays, half black, half white
+        int cx = at[0][0], cy = at[0][1];
+        for (int y = -27; y <= 27; y++) for (int x = -27; x <= 27; x++) if (x * x + y * y <= 27 * 27) ink(cx + x, cy + y, 235);
+        for (int y = -25; y <= 25; y++)
+            for (int x = -25; x <= 25; x++) {
+                int a = x < 0 ? -x : x, b = y < 0 ? -y : y, d = x * x + y * y;
+                bool ray = a * 5 + b < 25 || b * 5 + a < 25, small = (a > b ? a - b : b - a) * 3 + a + b < 20;
+                if (ray) ink(cx + x, cy + y, (a > b ? (y < 0) == (x < 0) : (x < 0) != (y < 0)) ? 0 : 255);
+                else if (small || (d >= 15 * 15 && d < 16 * 16)) ink(cx + x, cy + y, 0);
+            }
+    }
+    if (at[1][0] >= 0) {                                 // the serpent: a head and two humps above the waves
+        int cx = at[1][0], cy = at[1][1];
+        for (int y = -27; y <= 14; y++) for (int x = -30; x <= 30; x++) if (x * x + y * y <= 30 * 30) ink(cx + x, cy + y, 240);
+        for (int y = -26; y <= 8; y++)
+            for (int x = -30; x <= 32; x++) {
+                int hx = x + 15, hy = y + 17, h = hx * hx * 4 / 9 + hy * hy, a = x - 6, b = x - 23, c = y - 6;      // head, humps
+                bool neck = x >= -15 && x <= -10 && y > -18, head = h <= 22, eye = hx >= -3 && hx <= -2 && hy >= -2 && hy <= -1;
+                int d1 = a * a + c * c * 3 / 4, d2 = b * b + c * c;
+                bool hump = c <= 0 && ((d1 <= 118 && d1 >= 38) || (d2 <= 48 && d2 >= 10));
+                bool crest = x >= -11 && x <= -7 && y > -16 && y < 2 && (y & 3) < 2;
+                if ((neck || head || hump || crest) && !eye) ink(cx + x, cy + y, 0);
+            }
+        for (int k = 0; k < 5; k++) sea_line(cx - 26 + k * 12, cy + 9 + (k & 1) * 2, 8, 2, 0);
+    }
+}
+
 static void base_map(const be_game_t *g)
 {
     enum { T = ST_MAP_TILE };
@@ -124,6 +174,7 @@ static void base_map(const be_game_t *g)
             }
             s_base[i] = (uint8_t)v;
         }
+    sea_signs(g);
     // hills, woods and deserts as small signs, away from the coast and the cities
     for (int ty = 0; ty < BE_MAP_H; ty++)
         for (int tx = 0; tx < BE_MAP_W; tx++) {
@@ -148,6 +199,8 @@ static void base_map(const be_game_t *g)
                     int q = (int)(p_hash(h, (uint32_t)k, 5) % 256), x = cx - 6 + (q & 15) * 3 / 4, y = cy - 6 + (q >> 4) * 3 / 4;
                     for (int j = -2; j <= 2; j++) { ink(x + j, y, 0); ink(x, y + j, 0); }
                 }
+            } else if (g->ext4.age == BE_AGE_WINTER && h % 3 == 0) {                     // snow falls on the plains too
+                for (int j = -3; j <= 3; j++) { ink(cx + jx + j, cy + jy, 0); ink(cx + jx + j / 2, cy + jy + j, 0); ink(cx + jx - j / 2, cy + jy + j, 0); }
             } else if (h % 7 == 0) {
                 for (int j = 0; j < 3; j++) { ink(cx + jx - 3 + j * 3, cy + jy, 0); ink(cx + jx - 3 + j * 3, cy + jy - 1 - (j == 1), 0); }    // grass
             }
@@ -189,7 +242,10 @@ static void swords(int x, int y)
 void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
 {
     uint8_t *px = st_canvas_pixels();
-    uint32_t id = 2166136261u ^ g->map_seed ^ (uint32_t)g->map_kind << 8, world = id | 1u;
+    uint32_t id = 2166136261u ^ g->map_seed ^ (uint32_t)g->map_kind << 8, world;
+    id = (id ^ (uint32_t)(g->ext4.sea + 64)) * 16777619u;        // the sea can rise, and then the coast is another
+    world = id | 1u;
+    id = (id ^ (g->ext4.age == BE_AGE_WINTER)) * 16777619u;
     for (int i = 0; i < BE_CITIES; i++) {
         const be_city_t *c = &g->city[i];
         id = (id ^ (c->used && c->site == BE_SITE_EARTH ? (uint32_t)(1 + c->owner + c->x * 4 + c->y * 128) : 0)) * 16777619u;
@@ -198,9 +254,10 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
     if (id != s_base_id) { owners(g); base_map(g); s_base_id = id; }
     for (int j = 0; j < ST_MAP_H; j++) memcpy(&px[(y + j) * ST_W + x], &s_base[j * ST_MAP_W], ST_MAP_W);
 
-    // a ship that sails on with every picture
-    int sx = (int)(ms / 1310 * 23 % (ST_MAP_W + 60)) - 30, sy = ST_MAP_H - 14;
-    if (sx > 14 && sx < ST_MAP_W - 14) {
+    // a ship that sails on with every picture, three of them when trade is good
+    for (int k = 0; k < (g->ext4.age == BE_AGE_TRADE ? 3 : 1); k++) {
+        int sx = (int)((ms / 1310 * 23 + (uint32_t)k * 70) % (ST_MAP_W + 60)) - 30, sy = ST_MAP_H - 14;
+        if (sx <= 14 || sx >= ST_MAP_W - 14) continue;
         st_fill(x + sx - 14, y + sy - 14, 28, 22, 225);
         st_fill(x + sx - 9, y + sy, 18, 2, 0); st_fill(x + sx - 7, y + sy + 2, 14, 2, 0);
         st_line(x + sx, y + sy - 12, x + sx, y + sy, 1, 0);
@@ -231,7 +288,7 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
         for (int s = 0; s <= 20; s++) st_disc(x + x0 + (x1 - x0) * s / 20, y + y0 + (y1 - y0) * s / 20, 2, ST_BLACK);
     }
     // cities, then their names: the picked one first, ours, the others; a name that finds no room is left out
-    area_t taken[BE_CITIES * 2];
+    area_t taken[BE_CITIES * 2 + 1];
     int n = 0;
     for (int i = 0; i < BE_CITIES; i++) {
         const be_city_t *c = &g->city[i];
@@ -244,6 +301,13 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
         taken[n++] = (area_t){ cx - r - 2, cy - r - 2, r * 2 + 4, r * 2 + 4 };
         if (g->ext.burn[i] && c->site == BE_SITE_EARTH) {       // flames over a beaten city
             for (int f = -1; f <= 1; f++) st_triangle(x + cx + f * 6 - 4, y + cy - r - 1, x + cx + f * 6 + 4, y + cy - r - 1, x + cx + f * 6 + 1, y + cy - r - (f ? 10 : 15), ST_BLACK);
+        } else if (c->site == BE_SITE_EARTH && be_city_wonder(g, i) >= 0) {              // a star over a great work
+            int sy = cy - r - 8;
+            for (int e = 0; e < 2; e++) {
+                int a = e ? 6 : 8, b = e ? 2 : 4, grey = e ? ST_BLACK : ST_WHITE;
+                st_triangle(x + cx - b, y + sy, x + cx + b, y + sy, x + cx, y + sy - a, grey); st_triangle(x + cx - b, y + sy, x + cx + b, y + sy, x + cx, y + sy + a, grey);
+                st_triangle(x + cx, y + sy - b, x + cx, y + sy + b, x + cx - a, y + sy, grey); st_triangle(x + cx, y + sy - b, x + cx, y + sy + b, x + cx + a, y + sy, grey);
+            }
         }
     }
     for (int k = 0; k < BE_BATTLES; k++) {
@@ -252,6 +316,32 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
         int cx, cy;
         st_scene_map_city(g, b->to, &cx, &cy);
         swords(x + p_clamp(cx + 17, 10, ST_MAP_W - 10), y + p_clamp(cy - 12, 10, ST_MAP_H - 10));
+    }
+    if (g->ext4.age) {                                   // the age, in a corner without cities
+        char t[2][40];
+        snprintf(t[0], sizeof(t[0]), "%s", be_age_name(g->era, g->ext4.age));
+        int years = (g->ext4.age_left + 11) / 12;
+        snprintf(t[1], sizeof(t[1]), years == 1 ? "one more year" : "%d more years", years);
+        int w = 48 + p_max(st_text_width(&st_font_small_bold, t[0]), st_text_width(&st_font_small, t[1])), h = 44;
+        const area_t corner[6] = { { 6, 6, w, h }, { 6, ST_MAP_H - h - 26, w, h }, { ST_MAP_W - w - 6, ST_MAP_H - h - 26, w, h }, { ST_MAP_W - w - 54, 6, w, h }, { (ST_MAP_W - w) / 2, 6, w, h }, { 6, 120, w, h } };
+        for (int s = 0; s < 6; s++) {
+            const area_t *a = &corner[s];
+            bool free = true;
+            for (int k = 0; k < n && free; k++) free = !overlap(a, &taken[k]);
+            if (free && sel >= 0 && g->city[sel].used) {     // nor over the name of the picked city
+                int cx, cy;
+                st_scene_map_city(g, sel, &cx, &cy);
+                free = !overlap(a, &(area_t){ cx - 80, cy - 45, 160, 95 });
+            }
+            if (!free) continue;
+            st_round(x + a->x, y + a->y, w, h, 8, ST_WHITE);
+            st_box(x + a->x, y + a->y, w, h, 8, 2, ST_BLACK);
+            st_art_age(x + a->x + 21, y + a->y + h / 2, g->ext4.age);
+            st_text(x + a->x + 40, y + a->y + 3, &st_font_small_bold, t[0], ST_BLACK);
+            st_text(x + a->x + 40, y + a->y + 21, &st_font_small, t[1], ST_BLACK);
+            taken[n++] = *a;
+            break;
+        }
     }
     for (int pass = 0; pass < 3; pass++)
         for (int i = 0; i < BE_CITIES; i++) {
@@ -402,6 +492,24 @@ void st_scene_town(int x, int y, int w, int crop, const be_game_t *g, int city, 
     town(g, city, ms, fine);
     uint8_t *px = st_canvas_pixels();
     for (int j = 0; j < H; j++) memcpy(&px[(y + j) * ST_W + x], &s_town[j * W + crop], (size_t)w);
+    // the weather of the age lies over the painted town, so that it costs next to nothing
+    if (g->city[city].site == BE_SITE_EARTH && !fine) {
+        int age = g->ext4.age, t = (int)(ms / 1310);
+        for (int k = 0; k < 90 && (age == BE_AGE_WINTER || age == BE_AGE_SEAS); k++) {
+            uint32_t q = p_hash((uint32_t)k, 9, 4);
+            int sx = (int)(q % ST_TOWN_W) - crop, sy = (int)((q >> 12) % 300 + (uint32_t)t * 17) % 300;
+            if (sx < 5 || sx > w - 5) continue;
+            if (age == BE_AGE_SEAS) { st_line(x + sx, y + sy, x + sx - 3, y + p_min(sy + 9, H - 1), 1, ST_BLACK); continue; }
+            st_disc(x + sx, y + sy + 1, 3, ST_BLACK); st_disc(x + sx, y + sy + 1, 2, ST_WHITE);
+        }
+        if (age == BE_AGE_GOLDEN)                         // bunting for the good years
+            for (int i = 0; i < w; i++) {
+                int u = (i + crop) % 168, d = 4 + u * (168 - u) / 370;
+                st_fill(x + i, y + d, 1, 2, ST_BLACK);
+                int f = (i + crop) % 28;
+                if (f < 14) st_fill(x + i, y + d + 2, 1, f < 7 ? 2 + f * 2 : 2 + (13 - f) * 2, (i + crop) / 28 % 2 ? ST_BLACK : 150);
+            }
+    }
     // the people one can meet
     int fx = -1, fy = 0;
     for (int i = 0; i < BE_CITIZENS; i++) {

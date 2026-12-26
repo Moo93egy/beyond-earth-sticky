@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0
+
+A bigger world. Worlds of 0.1.x load and go on.
+
+- Rivals: 18 things to do with them instead of 5, in four groups. Ask for gold, food, a loan or their teachers; offer a
+  gift, food, science or a wedding; trade pact, alliance, joint expedition, help in a war, peace between others; demand
+  gold, spy, war and peace, or make them obey and pay tribute. Rivals also come to you, quarrel among themselves, and a
+  fallen nation can rise again.
+- Ages: every few years the whole world changes for 6 to 12 years. Winter and the rising sea redraw the coast.
+- New towns are founded, by you and by rivals.
+- Eight endings instead of two, listed under Ways to win. The world goes on after each.
+- Stories: two more chapters in each era, two more tales per era and four instead of two in a world, 18 new questions.
+- Pictures: an ink picture for every question and ending, a face for every ruler, icons in the menus, a compass, a sea
+  serpent, stars over great works and the current age on the map, snow, rain and bunting over the towns.
+- Two cities no longer get the same name.
+- Drawing a picture takes no more work than in 0.1.3 (instructions counted on a PC).
+
 ## 0.1.3
 
 Faster answers, after a study of how other apps for the Sticky do it:

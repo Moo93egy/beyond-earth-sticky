@@ -1,7 +1,7 @@
 # Beyond Earth for the reTerminal Sticky
 
 A small civilization that lives on e-paper: a world map, towns with people who have names, rivals, sciences, laws, great
-works, and in the end a colony on Mars that needs nobody. Four eras tell four stories. It is the same game as on the
+works, and eight ways to win, from a colony on Mars to a union of all nations. Four eras tell four stories. It is the same game as on the
 Folotoy AI Passport, the ESP-Mosaico and the CardputerZero, with new screens for a black and white 800 x 480 touch panel.
 
 ## Playing
@@ -18,6 +18,10 @@ Folotoy AI Passport, the ESP-Mosaico and the CardputerZero, with new screens for
 
 - The world moves in steps: about every 4 seconds one new picture. Menus, help and questions stop the clock.
 - Rivals have shapes, not colours: ours is a filled circle, the others are an open square, triangle and diamond.
+- Ages come and go: a long winter, a fever, golden years, a trade boom, war drums, a rising sea that redraws the coast.
+- Your realm, Rivals: touch a ruler to ask for gold, food, a loan or teachers, to offer gifts or a wedding, to sign
+  treaties, or to threaten, spy and make war. The number beside each group shows how much of it they would accept now.
+- Your realm, Goal, Ways to win: the eight endings and how far you are. The world goes on after each of them.
 - A dashed box is an order that is not possible now. War, attacks and other drastic orders ask for a second tap, and that
   tap only counts once the question is on the glass.
 - Asleep, the last picture stays on the panel. The world goes on by one month for every 10 minutes, two years at most,
@@ -49,15 +53,17 @@ It needs a C compiler; the pictures end up in the directory given.
 
 | File | Part |
 |---|---|
-| `main/game/` | rules (`be_sim`, `be_era`) and coloured pixel art, shared with the other versions |
+| `main/game/` | rules (`be_sim`, `be_rival`, `be_age`, `be_era`) and coloured pixel art, shared with the other versions |
 | `main/mv_view.c` | which screen is open and what is on it |
 | `main/st_canvas.c`, `st_scene.c`, `st_ui.c` | drawing for e-paper: text and shapes, map and towns in ink, the screens |
+| `main/st_art.c` | ink pictures for questions and endings, faces of the rulers, icons: all drawn by code |
 | `main/st_app.c` | the game without the board: clock, touches, pictures |
 | `main/st_slots.c` | two copies of the saved world, safe against power cuts |
 | `main/st_touch.c` | whole touches from the reports of the sensor |
 | `tests/test_loop.c` | the main loop with a simulated finger and panel |
 | `main/st_board.cpp`, `main.c` | panel, touch, keys, buzzer, battery, sleep, storage |
 
-The save format is version 7. The loader also accepts versions 4 to 6; the tests open 24 worlds of version 4.
+The save format is version 8. The loader also accepts versions 4 to 7; the tests open 24 worlds of version 4 and 8 of
+version 7 (0.1.3).
 
 MIT licence; parts of others are listed in `THIRD_PARTY_NOTICES.md`.

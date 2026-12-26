@@ -8,9 +8,9 @@
 #include <string.h>
 
 enum {
-    A_NONE = 0, A_OPEN, A_BACK, A_FOCUS, A_ATTACK, A_GIFT, A_WAR, A_PEACE, A_HELP, A_FOLLOW, A_TITLE,
+    A_NONE = 0, A_OPEN, A_BACK, A_FOCUS, A_ATTACK, A_DEAL, A_HELP, A_FOLLOW, A_TITLE,
     A_SPACE, A_PERSON, A_COLONY, A_DECIDE, A_SPEED, A_VOLUME, A_ASLEEP, A_FLIP, A_CLEAN, A_SAVE, A_NEW_YES, A_SLEEP, A_NEWOPT,
-    A_STUDY, A_LAW, A_BUILD, A_WORK, A_RUSH, A_RECRUIT, A_PACT, A_ALLY,
+    A_STUDY, A_LAW, A_BUILD, A_WORK, A_RUSH, A_RECRUIT, A_SHIP,
     A_KEEP, A_ENDNEW,
 };
 #define OPEN(scr, param) (((scr) << 8) | ((param) & 0xFF))
@@ -62,6 +62,7 @@ static mv_row_t *info_row(mv_view_t *v, const char *text)
 {
     return row(v, MV_ROW_INFO, "%s", text);
 }
+static mv_row_t *with(mv_row_t *r, int icon) { r->icon = (uint8_t)icon; return r; }
 static int ncolor(int n) { return MV_C_N0 + (n & 3); }
 
 static void player_flows(const be_game_t *g, int32_t *f, int32_t *gd, int32_t *s, int32_t *m)
@@ -595,6 +596,7 @@ static const char *rival_state(const be_game_t *g, int n)
 {
     const be_nation_t *P = &g->nation[0];
     if ((P->war >> n) & 1) return "WAR";
+    if (be_is_vassal(g, n)) return "obeys us";
     if ((P->ally >> n) & 1) return "ally";
     if ((P->pact >> n) & 1) return "pact";
     int r = g->nation[n].rel[0];
@@ -624,22 +626,29 @@ static void build_realm(const mv_nav_t *nav, const be_game_t *g, mv_view_t *v, i
         }
         char lab[40], hint[96];
         bool ready = be_space_next(g, lab, sizeof(lab), hint, sizeof(hint));
-        r = act(v, A_SPACE, 0, "%s", lab);
+        r = with(act(v, A_SPACE, 0, "%s", lab), MV_I_ROCKET);
         r->color = ready ? MV_C_GOOD : MV_C_DIM;
         snprintf(r->value, sizeof(r->value), ready ? "GO" : "");
         r->vcolor = MV_C_GOOD;
         snprintf(r->hint, sizeof(r->hint), "%s", hint);
-        r = act(v, A_OPEN, OPEN(MV_RESEARCH, 0), "%s%s", g->research >= 0 ? "Study: " : "Science", g->research >= 0 ? be_tech_name(g->research) : "");
+        r = with(act(v, A_OPEN, OPEN(MV_RESEARCH, 0), "%s%s", g->research >= 0 ? "Study: " : "Science", g->research >= 0 ? be_tech_name(g->research) : ""), MV_I_BOOK);
         if (g->research >= 0) snprintf(r->value, sizeof(r->value), "%d%% >", be_research_progress_pct(g));
         else snprintf(r->value, sizeof(r->value), ">");
         snprintf(r->hint, sizeof(r->hint), "Choose what your scholars learn. %d of %d sciences known", __builtin_popcount(g->techs), BE_T_COUNT);
-        r = act(v, A_OPEN, OPEN(MV_WORKS, MV_ANY_CITY), "Great works");
+        r = with(act(v, A_OPEN, OPEN(MV_WORKS, MV_ANY_CITY), "Great works"), MV_I_TEMPLE);
         if (g->ext2.work[0]) snprintf(r->value, sizeof(r->value), "%d%% >", g->ext2.work_done[0] * 100 / BE_WORK_MONTHS);
         else snprintf(r->value, sizeof(r->value), ">");
         int mine = 0, all = 0;
         for (int w = 0; w < BE_W_COUNT; w++) { mine += be_has_wonder(g, 0, w); all += g->ext2.wonder_city[w] != 0; }
         snprintf(r->hint, sizeof(r->hint), "Eight wonders of the world: %d stand, %d are ours", all, mine);
-        stat(v, "Launches", "%d", g->launches);
+        with(act(v, A_OPEN, OPEN(MV_WAYS, 0), "Ways to win"), MV_I_CUP);
+        r = &v->rows[v->n_rows - 1];
+        snprintf(r->value, sizeof(r->value), "%d/%d >", __builtin_popcount(g->ext2.won), BE_END_COUNT - 1);
+        snprintf(r->hint, sizeof(r->hint), "Eight endings. After each one your world goes on");
+        if (g->ext4.age) {
+            r = info_row(v, be_age_name(g->era, g->ext4.age));
+            snprintf(r->hint, sizeof(r->hint), "%s. %d more years", be_age_desc(g->ext4.age), (g->ext4.age_left + 11) / 12);
+        }
     } else if (tab == 1) {
         int32_t f, gd, s, m;
         player_flows(g, &f, &gd, &s, &m);
@@ -649,10 +658,10 @@ static void build_realm(const mv_nav_t *nav, const be_game_t *g, mv_view_t *v, i
         stat(v, "Metal / fuel", "%ld / %ld", (long)P->metal, (long)P->fuel);
         stat(v, "People", "%ld", (long)be_nation_pop(g, 0));
         stat(v, "Army strength", "%d", be_military_strength(g, 0));
-        r = act(v, A_OPEN, OPEN(MV_LAWS, 0), "Laws");
+        r = with(act(v, A_OPEN, OPEN(MV_LAWS, 0), "Laws"), MV_I_SCALES);
         snprintf(r->value, sizeof(r->value), "%d/%d >", be_law_count(g), BE_MAX_LAWS);
         snprintf(r->hint, sizeof(r->hint), "Up to three laws shape the whole realm");
-        r = act(v, A_RECRUIT, 0, "Recruit 60 soldiers");
+        r = with(act(v, A_RECRUIT, 0, "Recruit 60 soldiers"), MV_I_SWORDS);
         snprintf(r->value, sizeof(r->value), "%ldg 10m", (long)be_recruit_gold(g));
         snprintf(r->hint, sizeof(r->hint), "Every 25 soldiers cost 1 gold a month");
         row(v, MV_ROW_HEAD, "Your cities");
@@ -665,47 +674,60 @@ static void build_realm(const mv_nav_t *nav, const be_game_t *g, mv_view_t *v, i
             snprintf(r->hint, sizeof(r->hint), "%ld people, mood %d, health %d", (long)c->pop, c->happy, c->health);
         }
     } else if (tab == 2) {
-        for (int n = 1; n < BE_NATIONS; n++) {
-            if (!g->nation[n].alive) continue;
-            r = act(v, A_OPEN, OPEN(MV_RIVAL, n), "%s", g->nation[n].name);
+        for (int n = 1; n < BE_NATIONS; n++) {          // drawn as cards with the face of the ruler
+            const be_nation_t *N = &g->nation[n];
+            if (!N->alive) continue;
+            r = act(v, A_OPEN, OPEN(MV_RIVAL, n), "%s", N->name);
             r->color = ncolor(n);
+            r->bar = (int8_t)((N->rel[0] + 100) / 2);
             snprintf(r->value, sizeof(r->value), "%s", rival_state(g, n));
             r->vcolor = (P->war >> n) & 1 ? MV_C_BAD : MV_C_DIM;
-            static const char *const sp[4] = { "no space flights yet", "has satellites", "is on the Moon", "is on Mars" };
-            snprintf(r->hint, sizeof(r->hint), "Space race: %s. Tap: gift, war or peace", sp[g->nation[n].space_stage & 3]);
+            static const char *const sp[4] = { "No space flights yet", "Has satellites", "Lives on the Moon", "Lives on Mars" };
+            snprintf(r->hint, sizeof(r->hint), "%s %s, %d. %s", be_leader_title(g->era, N->leader_trait), N->leader, N->leader_age, sp[N->space_stage & 3]);
+        }
+        if (!v->n_rows) {
+            r = info_row(v, "No rival nation is left");
+            snprintf(r->hint, sizeof(r->hint), "But a fallen people does not forget. One day its banner may fly again");
         }
     } else {
-        r = act(v, A_OPEN, OPEN(MV_CHART, 0), "Charts");
+        r = with(act(v, A_OPEN, OPEN(MV_CHART, 0), "Charts"), MV_I_CHART);
         snprintf(r->value, sizeof(r->value), ">");
         snprintf(r->hint, sizeof(r->hint), "People, army, science and cities of every nation over time");
-        r = act(v, A_OPEN, OPEN(MV_FAMILIES, 0), "Families");
+        r = with(act(v, A_OPEN, OPEN(MV_FAMILIES, 0), "Families"), MV_I_HOUSE);
         snprintf(r->value, sizeof(r->value), ">");
         snprintf(r->hint, sizeof(r->hint), "The great houses of your realm: wealth, heirs and feuds");
-        r = act(v, A_OPEN, OPEN(MV_HEROES, 0), "Heroes");
+        r = with(act(v, A_OPEN, OPEN(MV_HEROES, 0), "Heroes"), MV_I_PERSON);
         snprintf(r->value, sizeof(r->value), ">");
         snprintf(r->hint, sizeof(r->hint), "Your most remarkable people and their stories");
-        r = act(v, A_OPEN, OPEN(MV_ACHIEVEMENTS, 0), "Achievements");
+        r = with(act(v, A_OPEN, OPEN(MV_ACHIEVEMENTS, 0), "Achievements"), MV_I_STAR);
         snprintf(r->value, sizeof(r->value), "%d/%d >", be_ach_total(g), BE_ACH_COUNT);
-        r = act(v, A_OPEN, OPEN(MV_CHRONICLE, 0), "Chronicle");
+        r = with(act(v, A_OPEN, OPEN(MV_CHRONICLE, 0), "Chronicle"), MV_I_LIST);
         snprintf(r->value, sizeof(r->value), ">");
         static const char *const spd[4] = { "paused", "slow", "normal", "fast" };
-        r = act(v, A_OPEN, OPEN(MV_RUNS, 0), "Best runs");
+        r = with(act(v, A_OPEN, OPEN(MV_RUNS, 0), "Best runs"), MV_I_CUP);
         snprintf(r->value, sizeof(r->value), ">");
         snprintf(r->hint, sizeof(r->hint), "Your five highest scores");
-        r = act(v, A_SPEED, 0, "Speed");
+        r = with(act(v, A_SPEED, 0, "Speed"), MV_I_SPEED);
         snprintf(r->value, sizeof(r->value), "%s", spd[nav->speed & 3]);
-        r = act(v, A_OPEN, OPEN(MV_SETTINGS, 0), "Settings");
+        r = with(act(v, A_OPEN, OPEN(MV_SETTINGS, 0), "Settings"), MV_I_GEAR);
         snprintf(r->value, sizeof(r->value), ">");
         stat(v, "Score", "%d", be_score(g));
         r = stat(v, be_era_name(g->era), "%s", be_map_kind_name(g->map_kind));
         r->vcolor = MV_C_SPACE;
-        if (g->plot_step < 4) stat(v, "Story", "%d of 4", g->plot_step);
+        if (g->plot_step < BE_CHAPTERS) stat(v, "Story", "%d of %d", g->plot_step, BE_CHAPTERS);
         else stat(v, "Story", "told");
         int t = be_tale_current(g);
         r = stat(v, "Tales", "%d of %d", g->ext2.tale_n, BE_TALES_PER_WORLD);
         if (t >= 0 && g->ext2.tale_step) snprintf(r->value, sizeof(r->value), "%d of %d, part %d", g->ext2.tale_n, BE_TALES_PER_WORLD, g->ext2.tale_step + 1);
     }
 }
+
+static const struct { const char *name, *hint; uint8_t icon; } k_group[BE_G_COUNT] = {
+    { "Ask for help", "Gold, food, a loan or their teachers", MV_I_COIN },
+    { "Offer something", "A gift, food, science or a wedding", MV_I_GIFT },
+    { "Treaties", "Trade, alliance, a joint flight, help in war", MV_I_SCROLL },
+    { "War and peace", "Demands, spies, war, or make them obey", MV_I_SWORDS },
+};
 
 static void build_rival(const be_game_t *g, mv_view_t *v, int n)
 {
@@ -715,33 +737,30 @@ static void build_rival(const be_game_t *g, mv_view_t *v, int n)
     int32_t th[3], us[3];
     art_stat_values(g, n, th);
     art_stat_values(g, 0, us);
-    snprintf(v->body, sizeof(v->body), "%s %s, %d. %s. Opinion of us %d.\nPeople %ld (ours %ld)\nArmy %ld (ours %ld)\nFood %ld/mo (ours %ld)",
-             be_leader_title(g->era, T->leader_trait), T->leader, T->leader_age,
-             war ? "At WAR with us" : (P->pact >> n) & 1 ? "Trade partner" : "At peace", T->rel[0],
-             (long)th[0], (long)us[0], (long)th[1], (long)us[1], (long)th[2], (long)us[2]);
-    mv_row_t *r = act(v, A_GIFT, n, "Send a gift");
-    snprintf(r->value, sizeof(r->value), "60 gold");
-    snprintf(r->hint, sizeof(r->hint), "Opinion 30+ and they sign a trade pact by themselves");
-    if (!war) {
-        bool pact = (P->pact >> n) & 1, ally = (P->ally >> n) & 1;
-        if (!pact) {
-            r = act(v, A_PACT, n, "Trade pact");
-            snprintf(r->hint, sizeof(r->hint), "+7 gold a month. Needs an opinion of 20");
-            if (T->rel[0] < 20) r->color = MV_C_DIM;
+    char *b = v->body;
+    size_t m = sizeof(v->body), k = 0;
+#define ADD(...) do { if (k < m) k += (size_t)snprintf(b + k, m - k, __VA_ARGS__); } while (0)
+    ADD("%s %s, %d. %s. Opinion of us %d.\nPeople %ld (ours %ld), army %ld (ours %ld)\n", be_leader_title(g->era, T->leader_trait), T->leader, T->leader_age,
+        war ? "At WAR with us" : be_is_vassal(g, n) ? "Obeys us" : (P->ally >> n) & 1 ? "Our ally" : (P->pact >> n) & 1 ? "Trade partner" : "At peace", T->rel[0],
+        (long)th[0], (long)us[0], (long)th[1], (long)us[1]);
+    if (g->ext4.debt[n]) ADD("We owe them %d gold. ", g->ext4.debt[n]);
+    if (be_is_wed(g, n)) ADD("Our houses are one family. ");
+    for (int o = 1; o < BE_NATIONS; o++) if (o != n && (T->war >> o) & 1 && g->nation[o].alive) { ADD("At war with the %s.", g->nation[o].name); break; }
+#undef ADD
+    mv_row_t *r;
+    for (int q = 0; q < BE_G_COUNT; q++) {
+        int can = 0;
+        for (int d = 0; d < BE_X_DEALS; d++) {
+            be_deal_info_t o;
+            if (be_deal_group(d) != q) continue;
+            be_deal_info(g, n, d, &o);
+            can += o.here && o.can;
         }
-        r = act(v, A_ALLY, n, ally ? "End the alliance" : "Form an alliance");
-        snprintf(r->hint, sizeof(r->hint), ally ? "They stand by us in every war" : "Needs a trade pact and an opinion of 55");
-        if (!ally && (!pact || T->rel[0] < 55)) r->color = MV_C_DIM;
+        r = with(act(v, A_OPEN, OPEN(MV_DEAL, n | q << 2), "%s", k_group[q].name), k_group[q].icon);
+        snprintf(r->value, sizeof(r->value), can ? "%d >" : ">", can);
+        snprintf(r->hint, sizeof(r->hint), "%s", k_group[q].hint);
     }
-    if (war) {
-        r = act(v, A_PEACE, n, "Offer peace");
-        snprintf(r->hint, sizeof(r->hint), "They accept if tired of war or losing it");
-    } else {
-        r = act(v, A_WAR, n, "Declare war");
-        r->color = MV_C_BAD;
-        snprintf(r->hint, sizeof(r->hint), "Then pick one of their cities below to attack it");
-    }
-    row(v, MV_ROW_HEAD, "Their cities (tap to look or attack)");
+    row(v, MV_ROW_HEAD, "Their cities");
     for (int ci = 0; ci < BE_CITIES; ci++) {
         const be_city_t *c = &g->city[ci];
         if (!c->used || c->owner != n || c->site != BE_SITE_EARTH) continue;
@@ -752,8 +771,53 @@ static void build_rival(const be_game_t *g, mv_view_t *v, int n)
         r->vcolor = odds >= 60 ? MV_C_GOOD : odds >= 40 ? MV_C_ACCENT : MV_C_BAD;
         int32_t f;
         be_city_flows(g, ci, &f, NULL, NULL, NULL);
-        snprintf(r->hint, sizeof(r->hint), "Pop %ld, food %+ld/mo, defenders %ld. Win %d%% with half our army.",
-                 (long)c->pop, (long)f, (long)be_city_garrison(g, ci), odds);
+        snprintf(r->hint, sizeof(r->hint), "%ld people, food %+ld, %ld defenders. Tap to look or attack",
+                 (long)c->pop, (long)f, (long)be_city_garrison(g, ci));
+    }
+}
+
+// one group of deals; arg = nation | be_deal_group_t << 2
+static void build_deal(const be_game_t *g, mv_view_t *v, int arg)
+{
+    int n = arg & 3, q = arg >> 2 & 3;
+    const be_nation_t *T = &g->nation[n];
+    snprintf(v->title, sizeof(v->title), "%s", k_group[q].name);
+    int op = T->rel[0];
+    const char *say = (g->nation[0].war >> n) & 1 ? "What is there to say while our soldiers die?" :
+        be_is_vassal(g, n) ? "What does our ruler wish?" :
+        (g->nation[0].ally >> n) & 1 ? "Speak, friend. Our door is always open." :
+        op >= 40 ? "It is good to see you. What do you need?" :
+        op >= 10 ? "We are listening. Be fair, and we will be fair." :
+        op >= -20 ? "Say what you want, and be quick about it." :
+        op >= -50 ? "You have some courage to come here." : "Leave, before I call the guards.";
+    snprintf(v->body, sizeof(v->body), "%s", say);           // drawn as a speech bubble
+    for (int d = 0; d < BE_X_DEALS; d++) {
+        be_deal_info_t o;
+        if (be_deal_group(d) != q) continue;
+        be_deal_info(g, n, d, &o);
+        if (!o.here) continue;
+        mv_row_t *r = act(v, A_DEAL, n | d << 2, "%s", o.name);
+        snprintf(r->value, sizeof(r->value), "%s", o.value);
+        snprintf(r->hint, sizeof(r->hint), "%s", o.hint);
+        r->color = !o.can ? MV_C_DIM : o.drastic ? MV_C_BAD : MV_C_TEXT;
+    }
+}
+
+static void build_ways(const be_game_t *g, mv_view_t *v)
+{
+    snprintf(v->title, sizeof(v->title), "Ways to win");
+    for (int e = 1; e < BE_END_COUNT; e++) {
+        char p[24];
+        int pct = be_end_progress(g, e, p, sizeof(p));
+        bool ship = e == BE_END_STARS && g->ext4.ship < BE_SHIP_PARTS && (g->achievements & BE_ACH_ALL_TECH) && (g->achievements & BE_ACH_INDEPENDENT);
+        mv_row_t *r = ship ? act(v, A_SHIP, 0, "%s", be_end_name(g->era, e)) : row(v, MV_ROW_INFO, "%s", be_end_name(g->era, e));
+        r->bar = (int8_t)pct;
+        r->color = be_end_done(g, e) ? MV_C_GOOD : MV_C_TEXT;
+        snprintf(r->value, sizeof(r->value), "%s", p);
+        const char *why = "";
+        bool can = ship && be_ship_can(g, &why);
+        snprintf(r->hint, sizeof(r->hint), "%s", !ship ? be_end_how(e) : can ? "Touch to build the next part of the star ship" : why);
+        if (can) r->vcolor = MV_C_GOOD;
     }
 }
 
@@ -820,7 +884,7 @@ static void build_help(mv_view_t *v)
         { "Your realm", "The goal, the space button, sciences, great works, laws, your cities and your rivals." },
         { "Time", "The button at the top right sets the speed: a month, a season or a year for each new picture. Menus stop the clock." },
         { "Buttons", "AI: pause or go on, hold it to sleep. UP and DOWN turn the pages of long lists." },
-        { "The goal", "A Mars base that lives on its own, before your rivals have one. Or conquer every rival." },
+        { "The goal", "A Mars base that lives on its own, or one of seven other endings. See Ways to win in Your realm." },
     };
     for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
         mv_row_t *r = info_row(v, parts[i][0]);
@@ -836,11 +900,12 @@ bool mv_check_run(mv_nav_t *nav, be_game_t *g)
 {
     uint8_t won = (uint8_t)(g->ext2.won ? g->ext2.won : g->ext.ended ? 1 : 0);
     if (!(g->ext.ended || g->game_over)) return false;
-    if (g->ext.recorded && g->ext.recorded == won + 1) return false;    // already in the list with these wins
+    if (g->ext.recorded && g->ext4.rec_won == won) return false;    // already in the list with these wins
     bool again = g->ext.recorded != 0;
-    g->ext.recorded = (uint8_t)(won + 1);
+    g->ext.recorded = 1;
+    g->ext4.rec_won = won;
     mv_run_t r = { (uint32_t)be_final_score(g), g->year, g->era, won };
-    if (again && g->ext2.run_score)              // a second win: this run's old entry makes way
+    if (again && g->ext2.run_score)              // one more win: this run's old entry makes way
         for (int i = 0; i < MV_RUNS_KEPT; i++)
             if (nav->runs[i].score == g->ext2.run_score && nav->runs[i].era == g->era) {
                 memmove(&nav->runs[i], &nav->runs[i + 1], (size_t)(MV_RUNS_KEPT - 1 - i) * sizeof(r));
@@ -872,8 +937,9 @@ static int run_rows(const mv_nav_t *nav, mv_view_t *v)
         mv_row_t *r = row(v, MV_ROW_INFO, "#%d %s", i + 1, be_era_name(o->era % BE_ERA_COUNT));
         snprintf(r->value, sizeof(r->value), "%lu", (unsigned long)o->score);
         r->vcolor = o->won ? MV_C_GOOD : MV_C_BAD;
-        snprintf(r->hint, sizeof(r->hint), o->won == 3 ? "Conquered all and reached the stars, %d" : o->won == 2 ? "Conquered the world, %d" :
-                 o->won ? "Won in %d" : "Fell in %d", o->year);
+        int many = __builtin_popcount(o->won), first = o->won ? __builtin_ctz(o->won) + 1 : 0;
+        if (many > 1) snprintf(r->hint, sizeof(r->hint), "%s and %d more, %d", be_end_name(o->era, first), many - 1, o->year);
+        else snprintf(r->hint, sizeof(r->hint), many ? "%s, %d" : "%sFell in %d", many ? be_end_name(o->era, first) : "", o->year);
         n++;
     }
     return n;
@@ -882,28 +948,30 @@ static int run_rows(const mv_nav_t *nav, mv_view_t *v)
 static void build_runs(const mv_nav_t *nav, mv_view_t *v)
 {
     snprintf(v->title, sizeof(v->title), "Best runs");
-    if (run_rows(nav, v)) snprintf(v->body, sizeof(v->body), "A run scores when the colony lives on its own, every rival falls (faster is better) or the realm falls.");
-    else snprintf(v->body, sizeof(v->body), "No finished runs yet. Reach the colony goal, conquer every rival, or fall trying.");
+    if (run_rows(nav, v)) snprintf(v->body, sizeof(v->body), "A run scores with each ending you reach (faster is better), and when the realm falls.");
+    else snprintf(v->body, sizeof(v->body), "No finished runs yet. Reach one of the eight endings, or fall trying.");
 }
 
 static void build_ending(const mv_nav_t *nav, const be_game_t *g, mv_view_t *v)
 {
-    bool conquest = g->ext2.ending == 2;
-    if (conquest) snprintf(v->title, sizeof(v->title), "The world is yours");
-    else snprintf(v->title, sizeof(v->title), "%s lives on its own", g->mars_city ? g->city[g->mars_city - 1].name : "Mars");
+    int end = g->ext2.ending ? g->ext2.ending : BE_END_COLONY;
+    snprintf(v->title, sizeof(v->title), "%s", be_end_name(g->era, end));
     int sc = be_final_score(g), rank = mv_run_rank(nav, (uint32_t)sc);
-    int n = snprintf(v->body, sizeof(v->body), conquest ? "Every rival has fallen, in %d.\n" : "You won in %d. Your world goes on.\n", g->year);
-    if (rank) snprintf(v->body + n, sizeof(v->body) - (size_t)n, "Score %d, best run #%d.", sc, rank);
-    else snprintf(v->body + n, sizeof(v->body) - (size_t)n, "Score %d in %d years.", sc, (int)(g->months / 12));
-    mv_row_t *r = act(v, A_KEEP, 0, "Keep playing");
-    snprintf(r->hint, sizeof(r->hint), conquest ? "Play on for the colony goal too" : "Your people have more to do");
-    r = act(v, A_ENDNEW, 0, "Begin a new world");
-    snprintf(r->hint, sizeof(r->hint), "Choose an era, a map and rivals");
+    be_end_text(g, end, v->body, sizeof(v->body));
+    size_t n = strlen(v->body);
+    if (rank) snprintf(v->body + n, sizeof(v->body) - n, "\n\nYear %d. Score %d, best run #%d.", g->year, sc, rank);
+    else snprintf(v->body + n, sizeof(v->body) - n, "\n\nYear %d. Score %d.", g->year, sc);
+    act(v, A_KEEP, 0, "Keep playing");
+    act(v, A_ENDNEW, 0, "Begin a new world");
 }
 
 static void build_decision(const be_game_t *g, mv_view_t *v)
 {
-    snprintf(v->title, sizeof(v->title), g->decision == BE_D_ECHO ? "Years later..." : "A decision, ruler");
+    int d = g->decision;
+    bool rival = (d >= BE_D_LOAN_DUE && d <= BE_D_WEDDING) && g->d_a > 0 && g->d_a < BE_NATIONS;
+    if (rival) snprintf(v->title, sizeof(v->title), "News from the %s", g->nation[g->d_a].name);
+    else if (d == BE_D_PLOT) snprintf(v->title, sizeof(v->title), "The story, chapter %d of %d", g->d_a % BE_CHAPTERS + 1, BE_CHAPTERS);
+    else snprintf(v->title, sizeof(v->title), d == BE_D_ECHO ? "Years later..." : d == BE_D_AGE ? "A new age" : "A decision, ruler");
     be_decision_text(g, v->body, sizeof(v->body));
     act(v, A_DECIDE, 0, "%s", be_decision_option(g, 0));
     act(v, A_DECIDE, 1, "%s", be_decision_option(g, 1));
@@ -960,6 +1028,15 @@ const char *mv_help_text(int s)
     case MV_WORKS:
         return "GREAT WORKS\nEight wonders, each only once in the world. A work takes 30 months and is paid monthly.\n\n"
                "Rivals build too: whoever is first keeps it. Take the city and its wonder is yours.";
+    case MV_RIVAL:
+        return "A RIVAL\nFour things to do with them: ask, offer, sign, or threaten. The number shows how many of them they would accept now.\n\n"
+               "Opinion goes from -100 to 100. Gifts, trade and weddings raise it, favours and threats cost it.";
+    case MV_DEAL:
+        return "TALKS\nTouch a row to do it. The price or the gain is at the right.\n\nDashed: they say no, the reason is below it.\n"
+               "Asking twice in a short time does not work, and drastic steps ask for a second tap.";
+    case MV_WAYS:
+        return "WAYS TO WIN\nEight endings. Each counts for your score, and your world goes on after it.\n\n"
+               "The star ship opens when all sciences are known and the colony lives on its own. Then touch it here to build it, part by part.";
     case MV_CHART:
         return "CHARTS\nOne line for each nation, one point a year.\nThe tabs at the top change the chart.";
     default:
@@ -1000,7 +1077,7 @@ static void build_view(mv_nav_t *nav, const be_game_t *g, mv_view_t *v)
     else if (g->ext.ended == 1 && s != MV_CONFIRM_NEW) s = MV_ENDING;
     // a person or city can vanish while its menu is open
     if (((s == MV_PERSON_MENU || s == MV_PERSON_DECIDE) && !g->cit[arg].used) || ((s == MV_TOWN || s == MV_CITY_MENU || s == MV_COLONY || s == MV_SETTLERS || s == MV_BUILD || (s == MV_WORKS && arg != MV_ANY_CITY)) && !g->city[arg].used) ||
-        (s == MV_BUILD && g->city[arg].owner != BE_PLAYER)) {
+        (s == MV_BUILD && g->city[arg].owner != BE_PLAYER) || ((s == MV_RIVAL || s == MV_DEAL) && !g->nation[arg & 3].alive)) {
         nav->depth = 0;
         s = MV_WORLD;
     }
@@ -1034,6 +1111,8 @@ static void build_view(mv_nav_t *nav, const be_game_t *g, mv_view_t *v)
     case MV_PERSON_MENU: build_person_menu(g, v, arg); break;
     case MV_REALM: build_realm(nav, g, v, arg); break;
     case MV_RIVAL: build_rival(g, v, arg); break;
+    case MV_DEAL: build_deal(g, v, arg); break;
+    case MV_WAYS: build_ways(g, v); break;
     case MV_CHRONICLE: build_chronicle(g, v); break;
     case MV_ACHIEVEMENTS: build_achievements(g, v); break;
     case MV_PERSON_DECIDE: build_person_decide(g, v, arg); break;
@@ -1066,10 +1145,11 @@ static void build_view(mv_nav_t *nav, const be_game_t *g, mv_view_t *v)
     case MV_DECISION: build_decision(g, v); break;
     case MV_GAMEOVER:
         snprintf(v->title, sizeof(v->title), "The end of an age");
-        snprintf(v->body, sizeof(v->body), "Your civilization has fallen in %d. Final score %d%s. The chronicle remembers.",
-                 g->year, be_final_score(g), mv_run_rank(nav, (uint32_t)be_final_score(g)) ? ", a best run" : "");
-        run_rows(nav, v);
+        if (g->ext4.lost_to) snprintf(v->body, sizeof(v->body), "Your last city fell to the %s in %d. ", g->nation[(g->ext4.lost_to - 1) & 3].name, g->year);
+        else snprintf(v->body, sizeof(v->body), "Your civilization has fallen in %d. ", g->year);
+        { size_t k = strlen(v->body); snprintf(v->body + k, sizeof(v->body) - k, "Final score %d%s. The chronicle remembers.", be_final_score(g), mv_run_rank(nav, (uint32_t)be_final_score(g)) ? ", a best run" : ""); }
         act(v, A_OPEN, OPEN(MV_CONFIRM_NEW, 0), "Begin a new world");
+        run_rows(nav, v);
         break;
     default: break;
     }
@@ -1103,7 +1183,12 @@ static void say(mv_nav_t *nav, const char *msg, bool ok)
 // orders that are hard to take back need a second tap: a finger slips more easily than a button
 static bool needs_confirm(const be_game_t *g, const mv_row_t *r)
 {
-    return r->act == A_WAR || (r->act == A_ALLY && (g->nation[0].ally >> r->arg & 1)) || r->act == A_ATTACK || (r->act == A_COLONY && r->arg == BE_C_EVACUATE && r->color == MV_C_BAD) ||
+    if (r->act == A_DEAL) {
+        be_deal_info_t o;
+        be_deal_info(g, r->arg & 3, r->arg >> 2, &o);
+        return o.drastic && o.can;
+    }
+    return r->act == A_ATTACK || (r->act == A_COLONY && r->arg == BE_C_EVACUATE && r->color == MV_C_BAD) ||
            (r->act == A_NEW_YES && g->months >= 12 && !g->game_over);   // no world worth keeping yet: begin at once
 }
 
@@ -1135,9 +1220,16 @@ static void activate(mv_nav_t *nav, be_game_t *g, const mv_row_t *r)
         ok = be_act_attack(g, r->arg, &msg); say(nav, msg, ok);
         if (ok) { nav->sfx = MV_SFX_WAR; if (g->city[r->arg].owner == BE_PLAYER) pop(nav); }
         break;
-    case A_GIFT: ok = be_act_diplo(g, r->arg, 0, &msg); say(nav, msg, ok); break;
-    case A_WAR: ok = be_act_diplo(g, r->arg, 3, &msg); say(nav, msg, ok); if (ok) nav->sfx = MV_SFX_WAR; break;
-    case A_PEACE: ok = be_act_diplo(g, r->arg, 4, &msg); say(nav, msg, ok); break;
+    case A_DEAL: {
+        int n = r->arg & 3, d = r->arg >> 2, wars = g->nation[0].war;
+        ok = be_act_deal(g, n, d, &msg); say(nav, msg, ok);
+        if (!ok) break;
+        if (g->nation[0].war & ~wars) nav->sfx = MV_SFX_WAR;
+        else if (d == BE_X_EXPEDITION && g->launch_fx) nav->sfx = MV_SFX_SPACE;
+        else if (d == BE_X_WED || d == BE_X_VASSAL) nav->sfx = MV_SFX_FANFARE;
+        break;
+    }
+    case A_SHIP: ok = be_act_ship(g, &msg); say(nav, msg, ok); if (ok) nav->sfx = g->ext4.ship >= BE_SHIP_PARTS ? MV_SFX_LAUNCH : MV_SFX_SPACE; break;
     case A_HELP: ok = be_act_help(g, r->arg, &msg); say(nav, msg, ok); break;
     case A_FOLLOW: ok = be_act_care(g, r->arg, 4, &msg); say(nav, msg, ok); break;
     case A_TITLE: ok = be_act_appoint(g, nav->arg[nav->depth], r->arg, &msg); say(nav, msg, ok); break;
@@ -1171,8 +1263,6 @@ static void activate(mv_nav_t *nav, be_game_t *g, const mv_row_t *r)
     case A_WORK: ok = be_act_wonder(g, works_city(g, nav->arg[nav->depth]), r->arg, &msg); say(nav, msg, ok); break;
     case A_RUSH: ok = be_act_rush_wonder(g, &msg); say(nav, msg, ok); if (ok && !g->ext2.work[0]) nav->sfx = MV_SFX_FANFARE; break;
     case A_RECRUIT: ok = be_act_recruit(g, &msg); say(nav, msg, ok); break;
-    case A_PACT: ok = be_act_diplo(g, r->arg, 1, &msg); say(nav, msg, ok); break;
-    case A_ALLY: ok = be_act_diplo(g, r->arg, 2, &msg); say(nav, msg, ok); break;
     case A_SAVE: nav->cmd = MV_CMD_SAVE; nav->sfx = MV_SFX_OK; break;
     case A_SLEEP: nav->cmd = MV_CMD_SLEEP; break;
     case A_NEW_YES: nav->cmd = MV_CMD_NEW; nav->depth = 0; nav->sel[0] = -1; nav->sfx = MV_SFX_OK; break;
