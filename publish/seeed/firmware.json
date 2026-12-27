@@ -29,7 +29,7 @@
     "devices": [
       "reterminal-sticky"
     ],
-    "notes": "Version 0.2.0 was tested on a real reTerminal Sticky by the author. No accessories needed."
+    "notes": "Version 0.2.1 was tested on a real reTerminal Sticky by the author. No accessories needed."
   },
   "assets": {
     "preview": "assets/preview.jpg",
@@ -46,9 +46,9 @@
   "flash": {
     "versions": [
       {
-        "version": "0.2.0",
+        "version": "0.2.1",
         "channel": "beta",
-        "manifestPath": "firmware/0.2.0/manifest.json"
+        "manifestPath": "firmware/0.2.1/manifest.json"
       }
     ]
   }

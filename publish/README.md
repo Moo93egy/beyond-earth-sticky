@@ -14,6 +14,9 @@ Before either route: try the image on a real Sticky, take a photo of the game ru
 - [x] Unplug USB, plug it in, install the same image again: the world is still there
 - [ ] Note the device revision
 
+0.2.1, 2026-12-27: installed from the Launcher; the owner reported that sleep, waking and the way back to the Launcher
+work as intended.
+
 ## Seeed's Sticky Playground
 
 Use the website form; every field is written out in [seeed/form.md](seeed/form.md). Seeed's registry says its pull request
@@ -25,4 +28,5 @@ Without a catalog: copy the merged image to the SD card, or upload it on the Lau
 Since 0.2.1 waking goes straight back to the game. With 0.2.0, turn "DeepSleep starts Launcher" off in the Launcher.
 
 Catalog: ask in an issue, ready in [launcher-issue.md](launcher-issue.md), or publish on M5Burner. The link to the image
-only works once the GitHub release 0.2.0 exists and the repository is public.
+only works once the GitHub release exists. Asked in https://github.com/bmorcelli/Launcher/issues/531: update that issue
+for a new version instead of opening another.

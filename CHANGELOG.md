@@ -2,7 +2,7 @@
 
 ## 0.2.1
 
-Sleep, also together with bmorcelli's Launcher. The wake-up part has not run on a board yet.
+Sleep, also together with bmorcelli's Launcher. Tried on a real Sticky with the Launcher installed.
 
 - Waking goes straight back to the game. The Launcher's bootloader opens the Launcher after every deep sleep; the game now
   turns the wake-up into an ordinary restart, after which that bootloader starts the last firmware.
