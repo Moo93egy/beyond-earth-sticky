@@ -62,7 +62,7 @@ typedef struct {
     uint8_t info_color[4];
 } mv_view_t;
 
-typedef enum { MV_CMD_NONE = 0, MV_CMD_SAVE, MV_CMD_NEW, MV_CMD_SLEEP, MV_CMD_CLEAN } mv_cmd_t;
+typedef enum { MV_CMD_NONE = 0, MV_CMD_SAVE, MV_CMD_NEW, MV_CMD_SLEEP, MV_CMD_CLEAN, MV_CMD_LAUNCHER } mv_cmd_t;
 
 typedef enum { MV_SFX_NONE = 0, MV_SFX_MOVE, MV_SFX_OK, MV_SFX_BACK, MV_SFX_DENY, MV_SFX_EVENT,
                MV_SFX_SPACE, MV_SFX_WAR, MV_SFX_FANFARE, MV_SFX_LAUNCH, MV_SFX_NEWYEAR } mv_sfx_t;
@@ -106,6 +106,7 @@ typedef struct {
     int last_speed;      // speed to return to after a pause
     int volume, autosleep;   // sound 0 or 1; autosleep: 0 off, 1 after 5 minutes, 2 after 15
     int flip;            // the picture is turned around
+    bool launched;       // by a launcher, so there is a way back to it
     // what the board tells
     bool charging;
     int battery;         // percent, -1 unknown

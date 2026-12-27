@@ -10,6 +10,7 @@ typedef struct {             // the board carries these out and clears them
     bool save;               // write the world
     bool settings;           // write the settings
     bool sleep;              // go to sleep
+    bool launcher;           // save and start the launcher
     bool clean;              // next picture with a full, flashing update
     uint8_t sfx;             // mv_sfx_t
 } st_wants_t;
@@ -38,4 +39,5 @@ void st_app_prepare(int64_t now_ms);                         // there is time to
 void st_app_shown(uint32_t pic, int64_t now_ms);             // the panel has finished this picture
 void st_app_toast(const char *text);
 void st_app_rested(uint32_t minutes);         // the board slept: the world went on, slowly
+uint32_t st_app_rest_next(uint32_t minutes);                  // asleep for that long: minutes until the next month, 0 = the world stands still
 bool st_app_may_sleep(int64_t now_ms);                       // nobody has touched it for the time set in the settings

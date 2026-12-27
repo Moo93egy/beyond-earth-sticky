@@ -647,6 +647,6 @@ void st_ui_sleep(const be_game_t *g, const mv_nav_t *nav)
     snprintf(t, sizeof(t), "%s: %d%%", goal, pct);
     be_era_text(g->era, t, sizeof(t));
     centred(20, 388, 760, &st_font_body, t, ST_BLACK);
-    snprintf(t, sizeof(t), "%s. Press the AI button to wake.", nav->speed ? "Time passes slowly while you rest" : "The clock is paused");
+    snprintf(t, sizeof(t), "%s. Press any button to wake.", g->decision ? "A question waits for you" : nav->speed ? "Time passes slowly while you rest" : "The clock is paused");
     centred(20, 440, 760, &st_font_small_bold, t, ST_BLACK);
 }

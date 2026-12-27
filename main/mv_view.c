@@ -9,7 +9,7 @@
 
 enum {
     A_NONE = 0, A_OPEN, A_BACK, A_FOCUS, A_ATTACK, A_DEAL, A_HELP, A_FOLLOW, A_TITLE,
-    A_SPACE, A_PERSON, A_COLONY, A_DECIDE, A_SPEED, A_VOLUME, A_ASLEEP, A_FLIP, A_CLEAN, A_SAVE, A_NEW_YES, A_SLEEP, A_NEWOPT,
+    A_SPACE, A_PERSON, A_COLONY, A_DECIDE, A_SPEED, A_VOLUME, A_ASLEEP, A_FLIP, A_CLEAN, A_LAUNCHER, A_SAVE, A_NEW_YES, A_SLEEP, A_NEWOPT,
     A_STUDY, A_LAW, A_BUILD, A_WORK, A_RUSH, A_RECRUIT, A_SHIP,
     A_KEEP, A_ENDNEW,
 };
@@ -866,7 +866,11 @@ static void build_settings(const mv_nav_t *nav, mv_view_t *v)
         r->vcolor = nav->battery <= 20 && !nav->charging ? MV_C_BAD : MV_C_GOOD;
     }
     r = act(v, A_SLEEP, 0, "Sleep now");
-    snprintf(r->hint, sizeof(r->hint), "Press the AI button to wake it. The world lives on slowly meanwhile");
+    snprintf(r->hint, sizeof(r->hint), "Any button wakes it. The world lives on for two hours, with a new picture every 5 minutes");
+    if (nav->launched) {
+        r = act(v, A_LAUNCHER, 0, "Open the Launcher");
+        snprintf(r->hint, sizeof(r->hint), "To start another firmware. The world is saved first");
+    }
     r = act(v, A_SAVE, 0, "Save now");
     snprintf(r->hint, sizeof(r->hint), "It also saves itself after each order, every 5 minutes and before sleep");
     r = act(v, A_OPEN, OPEN(MV_HELP, 0), "How to play"); snprintf(r->value, sizeof(r->value), ">");
@@ -883,7 +887,7 @@ static void build_help(mv_view_t *v)
         { "People", "Help them, follow them, give a title, or decide their future." },
         { "Your realm", "The goal, the space button, sciences, great works, laws, your cities and your rivals." },
         { "Time", "The button at the top right sets the speed: a month, a season or a year for each new picture. Menus stop the clock." },
-        { "Buttons", "AI: pause or go on, hold it to sleep. UP and DOWN turn the pages of long lists." },
+        { "Buttons", "AI: pause or go on, hold it to sleep; any button wakes it. UP and DOWN turn the pages of long lists." },
         { "The goal", "A Mars base that lives on its own, or one of seven other endings. See Ways to win in Your realm." },
     };
     for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
@@ -1265,6 +1269,7 @@ static void activate(mv_nav_t *nav, be_game_t *g, const mv_row_t *r)
     case A_RECRUIT: ok = be_act_recruit(g, &msg); say(nav, msg, ok); break;
     case A_SAVE: nav->cmd = MV_CMD_SAVE; nav->sfx = MV_SFX_OK; break;
     case A_SLEEP: nav->cmd = MV_CMD_SLEEP; break;
+    case A_LAUNCHER: nav->cmd = MV_CMD_LAUNCHER; break;
     case A_NEW_YES: nav->cmd = MV_CMD_NEW; nav->depth = 0; nav->sel[0] = -1; nav->sfx = MV_SFX_OK; break;
     default: break;
     }

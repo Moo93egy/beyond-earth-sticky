@@ -87,8 +87,10 @@ static void touch_text(const char *text)
     if (!find_row(text, &x, &y)) { printf("  \"%s\" is not on the glass\n", text); fails++; return; }
     touch(x, y);
 }
+static bool s_launched;                                     // with the way back to the launcher: Settings then has two pages
 static void open_screen(int scr, int arg)
 {
+    st_nav.launched = s_launched;
     st_nav.depth = 1; st_nav.scr[1] = (mv_screen_t)scr; st_nav.arg[1] = (int16_t)arg; st_nav.sel[1] = -1;
     st_nav.armed_act = 0; st_nav.help_open = false;
 }
@@ -343,6 +345,7 @@ static void first_minutes(void)
 
 static void every_screen(void)
 {
+    s_launched = true;
     const char *dir = s_dir;
     /* every screen of all four eras, young and old worlds */
     for (int era = 0; era < BE_ERA_COUNT; era++) { s_dir = era < 2 ? dir : NULL; walk(era, 5 + (uint32_t)era * 7, 700); }
@@ -372,6 +375,7 @@ static void random_player(void)
             if (rand() % 2) st_app_press(px, py, p, s_now);
             st_app_touch(px, py, rand() % 12 ? px : rand() % ST_W, py, p, s_now);
         }
+        st_wants.launcher = false;
         if (st_wants.sleep) { st_wants.sleep = false; st_app_rested((uint32_t)rand() % 300); }
         if (st_app_tick(s_now)) { if (rand() % 4) draw(); else st_app_draw(); }
         CHECK(st_game.year < 3000 && st_nav.depth < MV_DEPTH);

@@ -24,7 +24,7 @@
 #define CLEAN_AFTER 20           // quick updates, then a full one clears what is left of older pictures
 #define CLEAN_AT_LAST 40         // that many: even if the player is busy
 #define CLEAN_QUIET_MS 5000
-#define REST_MINUTES 10          // of sleep for one month
+#define REST_MINUTES 5           // of sleep for one month, and for one new sleep picture
 #define REST_MONTHS 24           // at most
 
 ART_BIG be_game_t st_game;
@@ -121,6 +121,7 @@ static void after_input(int64_t now)
         st_app_toast("A new world is born");
         break;
     case MV_CMD_SLEEP: st_wants.sleep = true; break;
+    case MV_CMD_LAUNCHER: st_wants.launcher = true; break;
     case MV_CMD_CLEAN: st_wants.clean = true; break;
     default: break;
     }
@@ -329,6 +330,12 @@ void st_app_shown(uint32_t pic, int64_t now)
 bool st_app_may_sleep(int64_t now)
 {
     return st_nav.autosleep && !s_film && now - s_input_at > (st_nav.autosleep == 2 ? 900000 : 300000);
+}
+
+uint32_t st_app_rest_next(uint32_t minutes)
+{
+    if (!st_nav.speed || st_game.decision || st_game.game_over || st_game.ext.ended == 1 || minutes / REST_MINUTES >= REST_MONTHS) return 0;
+    return REST_MINUTES - minutes % REST_MINUTES;
 }
 
 void st_app_rested(uint32_t minutes)

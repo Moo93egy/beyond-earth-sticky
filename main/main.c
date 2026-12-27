@@ -132,25 +132,49 @@ static void finger_down(int x, int y, uint32_t pic)              // called by th
 /* ---------------- main ---------------- */
 // The panel sits upside down in the case, so a picture that is not turned around is sent turned.
 static uint8_t *s_canvas, *s_out, *s_last;       // s_out: for the panel now, s_last: what is on the glass
-RTC_DATA_ATTR static int64_t s_slept_at;         // seconds, survives deep sleep together with the clock
-RTC_DATA_ATTR static uint32_t s_slept;
+// Survives deep sleep and the reset at its end, together with the clock. The world is not saved again while it sleeps:
+// each new sleep picture steps the saved world on by all the months since then, so it always comes out the same.
+#define SLEPT 0xBE5EEE5u
+RTC_NOINIT_ATTR static struct { uint32_t slept, lost; int64_t at, due; } s_rest;   // seconds; lost = SLEPT: a launcher came in between
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static int64_t seconds(void) { struct timeval t; gettimeofday(&t, NULL); return t.tv_sec; }
 static void *big(size_t n) { return heap_caps_aligned_calloc(64, 1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
 static void wait_panel(void) { while (!st_panel_idle()) vTaskDelay(pdMS_TO_TICKS(10)); }
 
+static void sleep_picture(void)
+{
+    st_ui_sleep(&st_game, &st_nav);
+    st_canvas_to_gray4(s_canvas, s_out, !st_nav.flip);
+    st_panel_gray4(s_out, 0);
+}
+
+static void sleep_on(void)                       // until a button is pressed or the picture is out of date
+{
+    int64_t rest = seconds() - s_rest.at;
+    uint32_t next = st_app_rest_next((uint32_t)(rest / 60));
+    if (s_rest.lost == SLEPT || (st_nav.battery >= 0 && st_nav.battery <= 5)) next = 0;     // no launcher on the glass every 5 minutes
+    s_rest.due = next ? (rest / 60 + next) * 60 + 2 : 0;       // 2: the month must be over by then
+    s_rest.slept = SLEPT;
+    st_board_sleep(next ? (uint32_t)(s_rest.due - rest) : 0);
+}
+
 static void go_sleep(void)
 {
     wait_panel();
     if (st_wants.settings) settings_save();
     world_save();
-    st_ui_sleep(&st_game, &st_nav);
-    st_canvas_to_gray4(s_canvas, s_out, !st_nav.flip);
-    st_panel_gray4(s_out, 0);
-    s_slept_at = seconds();
-    s_slept = 0xBE5EEDu;
-    st_board_sleep();
+    sleep_picture();
+    s_rest.at = seconds();
+    sleep_on();
+}
+
+static void go_launcher(void)
+{
+    wait_panel();
+    if (st_wants.settings) settings_save();
+    world_save();
+    st_board_launcher();
 }
 
 // The next picture is drawn as soon as there is something new, also while the panel still works on the one before. If
@@ -182,9 +206,15 @@ static void send(bool full)                      // the panel is idle
 
 void app_main(void)
 {
-    bool woke = false;
-    ESP_ERROR_CHECK(st_board_init(&woke));
-    ESP_LOGI(TAG, "Beyond Earth, world of %u bytes, %s", (unsigned)sizeof(be_game_t), woke ? "back from sleep" : "started");
+    st_start_t how = ST_START;
+    ESP_ERROR_CHECK(st_board_init(&how));
+    int64_t rest = s_rest.slept == SLEPT ? seconds() - s_rest.at : -1;       // the clock starts at 0 when the power was off
+    s_rest.slept = 0;
+    if (how == ST_START || rest < 0) { how = ST_START; rest = -1; s_rest.lost = 0; }
+    if (how == ST_WOKE_LOST) { s_rest.lost = SLEPT; how = s_rest.due && rest >= s_rest.due ? ST_WOKE_TIMER : ST_WOKE_KEY; }
+    bool woke = how != ST_START;
+    static const char *const k_how[] = { "started", "woken by a button", "woken by the clock" };
+    ESP_LOGI(TAG, "Beyond Earth, world of %u bytes, %s, slept %d s%s", (unsigned)sizeof(be_game_t), k_how[how], (int)rest, s_rest.lost ? ", came through a launcher" : "");
     store_open();
     uint16_t *work = big(ST_SCENE_WORK_BYTES);
     uint8_t *a = big(ST_SCENE_PLANE_BYTES), *b = big(ST_SCENE_PLANE_BYTES), *map = big((size_t)ST_MAP_W * ST_MAP_H);
@@ -205,14 +235,19 @@ void app_main(void)
         st_canvas_to_gray4(s_canvas, s_out, !st_nav.flip);
         st_panel_gray4(s_out, 0);
     }
-    ESP_ERROR_CHECK(st_input_init(finger_down));
     st_app_start(loaded, esp_random(), now_ms());
-    if (woke && s_slept == 0xBE5EEDu && loaded) {
-        int64_t rest = seconds() - s_slept_at;
-        if (rest > 0) st_app_rested((uint32_t)(rest / 60));
-    }
-    s_slept = 0;
     st_nav.battery = st_board_battery();
+    st_nav.launched = st_board_launched();
+    if (rest > 0 && loaded) st_app_rested((uint32_t)(rest / 60));
+    if (how == ST_WOKE_TIMER && loaded) {
+        bool key = st_board_key();
+        if (!key) {
+            sleep_picture();
+            while (!st_panel_idle() && !key) { vTaskDelay(pdMS_TO_TICKS(10)); key = st_board_key(); }
+        }
+        if (!key) sleep_on();
+    }
+    ESP_ERROR_CHECK(st_input_init(finger_down));
     wait_panel();
     if (!woke) vTaskDelay(pdMS_TO_TICKS(1500));  // the title deserves a moment
     ESP_LOGI(TAG, "free: internal %u, PSRAM %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
@@ -257,6 +292,7 @@ void app_main(void)
         if (st_board_finger()) st_app_finger(now);
         bool news = st_app_tick(now);
         if (st_wants.sfx) { play(st_wants.sfx); st_wants.sfx = 0; }
+        if (st_wants.launcher) go_launcher();
         if (st_wants.sleep) go_sleep();
         bool idle = st_panel_idle();
         if (idle) {

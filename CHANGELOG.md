@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1
+
+Sleep, also together with bmorcelli's Launcher. The wake-up part has not run on a board yet.
+
+- Waking goes straight back to the game. The Launcher's bootloader opens the Launcher after every deep sleep; the game now
+  turns the wake-up into an ordinary restart, after which that bootloader starts the last firmware.
+- UP and DOWN wake the game too.
+- The sleep picture is drawn again every 5 minutes, one month later each time (it was a month per 10 minutes, shown only
+  after waking). After 24 months, two hours, or at a question the world waits and the picture stays.
+- The world also went to sleep for nothing when the Launcher came in between: the months asleep were lost. Fixed.
+- Settings, Open the Launcher: only there when a launcher started the game.
+
 ## 0.2.0
 
 A bigger world. Worlds of 0.1.x load and go on.

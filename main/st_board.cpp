@@ -16,12 +16,16 @@
 #include "epaper_panel.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_rom_sys.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
+#include "esp_wake_stub.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "gt911.h"
+#include "soc/rtc.h"
 #include "st_touch.h"
 
 namespace {
@@ -288,18 +292,54 @@ esp_err_t hold(gpio_num_t pin, int level)
     return gpio_hold_en(pin);
 }
 
+/* ---------------- deep sleep ---------------- */
+// Waking from deep sleep is a reset. bmorcelli's Launcher has a bootloader that starts the Launcher after power on and
+// after deep sleep, which takes it about 10 seconds, and starts the last firmware after any other reset. So the code that
+// the ROM runs first, before any bootloader, notes what ended the sleep and makes it an ordinary software reset.
+constexpr uint32_t ARMED = 0x57A5EE9u;
+RTC_NOINIT_ATTR struct { uint32_t armed, cause; } s_nap;
+
+void RTC_IRAM_ATTR wake_stub(void)
+{
+    esp_default_wake_deep_sleep();
+    s_nap.cause = esp_wake_stub_get_wakeup_cause();
+    esp_rom_software_reset_cpu(0);
+    for (;;) { }
+}
+
+void rails_for_sleep(void)
+{
+    while (s_busy) vTaskDelay(pdMS_TO_TICKS(20));
+    vTaskDelay(pdMS_TO_TICKS(50));
+    if (s_panel) seeed_epaper_panel_sleep(s_panel);
+    while (st_board_key()) vTaskDelay(pdMS_TO_TICKS(20));        // or the press that sends it to sleep wakes it again
+    vTaskDelay(pdMS_TO_TICKS(60));
+    hold(POWER_HOLD, 1);
+    hold(POWER_LOCK, 1);
+    hold(EPD_EN, 1);
+    for (gpio_num_t pin : { TOUCH_EN, TOUCH_RST, MIC_EN, SD_EN, BUZZER }) hold(pin, 0);
+}
+
+void deep_sleep(void)
+{
+    gpio_deep_sleep_hold_en();
+    std::fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    esp_deep_sleep_start();
+}
+
 }  // namespace
 
-esp_err_t st_board_init(bool *woke)
+esp_err_t st_board_init(st_start_t *how)
 {
-    *woke = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
-    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED)
-        for (gpio_num_t pin : { POWER_HOLD, POWER_LOCK }) {   // set before the hold ends, or the board drops its own power
-            gpio_set_direction(pin, GPIO_MODE_OUTPUT);
-            gpio_set_level(pin, 1);
-        }
+    *how = s_nap.armed != ARMED ? ST_START : s_nap.cause & RTC_EXT1_TRIG_EN ? ST_WOKE_KEY : s_nap.cause & RTC_TIMER_TRIG_EN ? ST_WOKE_TIMER : ST_WOKE_LOST;
+    s_nap.armed = s_nap.cause = 0;
+    for (gpio_num_t pin : { POWER_HOLD, POWER_LOCK }) {       // set before a hold ends, or the board drops its own power
+        gpio_set_level(pin, 1);
+        gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+    }
     gpio_deep_sleep_hold_dis();
-    for (gpio_num_t pin : { POWER_HOLD, POWER_LOCK, AI, EPD_EN, TOUCH_EN, TOUCH_RST, MIC_EN, SD_EN, BUZZER }) gpio_hold_dis(pin);
+    for (gpio_num_t pin : { POWER_HOLD, POWER_LOCK, AI, UP, DOWN, EPD_EN, TOUCH_EN, TOUCH_RST, MIC_EN, SD_EN, BUZZER }) gpio_hold_dis(pin);
     ESP_RETURN_ON_ERROR(output(POWER_HOLD, 1), TAG, "power");
     ESP_RETURN_ON_ERROR(output(POWER_LOCK, 1), TAG, "power");
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -401,26 +441,38 @@ int st_board_battery(void)
 }
 bool st_board_powered(void) { return gpio_get_level(USB_POWER) != 0; }
 
-void st_board_sleep(void)
+bool st_board_key(void) { return !gpio_get_level(AI) || !gpio_get_level(UP) || !gpio_get_level(DOWN); }
+
+bool st_board_launched(void)
 {
-    while (s_busy) vTaskDelay(pdMS_TO_TICKS(20));
-    vTaskDelay(pdMS_TO_TICKS(50));
-    if (s_panel) seeed_epaper_panel_sleep(s_panel);
-    while (!gpio_get_level(AI)) vTaskDelay(pdMS_TO_TICKS(20));   // or the press that sends it to sleep wakes it again
-    vTaskDelay(pdMS_TO_TICKS(60));
-    hold(POWER_HOLD, 1);
-    hold(POWER_LOCK, 1);
-    hold(EPD_EN, 1);
-    for (gpio_num_t pin : { TOUCH_EN, TOUCH_RST, MIC_EN, SD_EN, BUZZER }) hold(pin, 0);
-    gpio_hold_dis(AI);
-    gpio_set_direction(AI, GPIO_MODE_INPUT);
-    gpio_pullup_en(AI);
-    gpio_pulldown_dis(AI);
-    gpio_hold_en(AI);
-    ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(1ULL << AI, ESP_EXT1_WAKEUP_ANY_LOW));
-    gpio_deep_sleep_hold_en();
-    ESP_LOGI(TAG, "deep sleep");
-    std::fflush(stdout);
-    vTaskDelay(pdMS_TO_TICKS(50));
-    esp_deep_sleep_start();
+    const esp_partition_t *app = esp_ota_get_running_partition();
+    return app && app->subtype != ESP_PARTITION_SUBTYPE_APP_FACTORY;      // our own image is a factory app
+}
+
+void st_board_sleep(uint32_t seconds)
+{
+    rails_for_sleep();
+    for (gpio_num_t pin : { AI, UP, DOWN }) {
+        gpio_hold_dis(pin);
+        gpio_set_direction(pin, GPIO_MODE_INPUT);
+        gpio_pullup_en(pin);
+        gpio_pulldown_dis(pin);
+        gpio_hold_en(pin);
+    }
+    ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(1ULL << AI | 1ULL << UP | 1ULL << DOWN, ESP_EXT1_WAKEUP_ANY_LOW));
+    if (seconds) ESP_ERROR_CHECK(esp_sleep_enable_timer_wakeup(seconds * 1000000ULL));
+    s_nap.cause = 0;
+    s_nap.armed = ARMED;
+    esp_set_deep_sleep_wake_stub(wake_stub);
+    ESP_LOGI(TAG, "deep sleep, %u s", static_cast<unsigned>(seconds));
+    deep_sleep();
+    for (;;) { }
+}
+
+void st_board_launcher(void)
+{
+    rails_for_sleep();
+    ESP_ERROR_CHECK(esp_sleep_enable_timer_wakeup(100000));               // a plain deep sleep ends in the launcher
+    deep_sleep();
+    for (;;) { }
 }

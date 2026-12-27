@@ -7,6 +7,7 @@
 #include "st_ui.h"
 #include <setjmp.h>
 #include <string.h>
+#include <sys/time.h>
 #include <time.h>
 
 bool g_talk;
@@ -27,7 +28,28 @@ static void slow_prepare(int64_t now) { double t = pc_ms(); st_app_prepare(now);
 #endif
 #define st_app_draw slow_draw
 #define st_canvas_to_mono slow_mono
+static int t_clock(struct timeval *t, void *z) { (void)z; t->tv_sec = s_us / 1000000; t->tv_usec = s_us % 1000000; return 0; }
+#define gettimeofday t_clock
 #include "../main/main.c"
+
+/* storage */
+bool g_store;
+static struct { char key[12]; uint8_t *b; size_t n; } s_blob[4];
+esp_err_t t_set(const char *key, const void *b, size_t n)
+{
+    int i = 0;
+    while (g_store && i < 3 && s_blob[i].key[0] && strcmp(s_blob[i].key, key)) i++;
+    if (!g_store) return 1;
+    snprintf(s_blob[i].key, sizeof(s_blob[i].key), "%s", key);
+    s_blob[i].b = realloc(s_blob[i].b, n);
+    memcpy(s_blob[i].b, b, s_blob[i].n = n);
+    return 0;
+}
+esp_err_t t_get(const char *key, void *b, size_t *n)
+{
+    for (int i = 0; g_store && i < 4; i++) if (!strcmp(s_blob[i].key, key) && s_blob[i].n <= *n) { memcpy(b, s_blob[i].b, *n = s_blob[i].n); return 0; }
+    return 1;
+}
 
 /* the panel */
 static const uint8_t *s_bits;
@@ -47,7 +69,7 @@ static void show(const uint8_t *bits, uint32_t pic, bool full, int us)
 {
     panel_look();
     CHECK(!s_ready);
-    CHECK(pic >= s_pic_on);
+    CHECK(!pic || pic >= s_pic_on);
     s_bits = bits;
     s_pic_now = pic;
     s_part = full ? 0 : s_part + 1;
@@ -115,18 +137,26 @@ bool st_board_event(st_event_t *e, int wait_ms)
     return true;
 }
 bool st_board_finger(void) { return s_f.down; }
-esp_err_t st_board_init(bool *woke) { *woke = false; return 0; }
+static st_start_t s_how;
+static int s_inputs, s_battery = 80;
+static int64_t s_key_at;                                    // a button goes down
+esp_err_t st_board_init(st_start_t *how) { *how = s_how; return 0; }
+bool st_board_key(void) { return s_key_at && s_us >= s_key_at; }
+bool st_board_launched(void) { return true; }
 esp_err_t st_panel_init(void) { return 0; }
-esp_err_t st_input_init(void (*f)(int, int, uint32_t)) { s_down = f; return 0; }
+esp_err_t st_input_init(void (*f)(int, int, uint32_t)) { s_down = f; s_inputs++; return 0; }
 void st_board_play(const st_tone_t *m) { (void)m; }
-int st_board_battery(void) { return 80; }
+int st_board_battery(void) { return s_battery; }
 bool st_board_powered(void) { return true; }
-void st_board_sleep(void) { CHECK(!"sleep"); longjmp(s_end, 1); }
+static bool s_may_sleep;
+static uint32_t s_sleep_s;
+void st_board_sleep(uint32_t seconds) { CHECK(s_may_sleep); s_sleep_s = seconds; while (!st_panel_idle()) vTaskDelay(1); longjmp(s_end, 2); }
+void st_board_launcher(void) { CHECK(s_may_sleep); longjmp(s_end, 3); }
 
 static void tap(int after_ms, int x, int y) { s_f = (finger_t){ s_us + after_ms * 1000, s_us + (after_ms + 120) * 1000, x, y, 0, false }; }
 
 // any finger anywhere, also much faster than the panel
-static bool wild(int n) { tap(20 + rand() % (n % 40 < 20 ? 400 : 3000), rand() % ST_W, rand() % ST_H); if (st_wants.sleep) st_wants.sleep = false; return n < 1500; }
+static bool wild(int n) { tap(20 + rand() % (n % 40 < 20 ? 400 : 3000), rand() % ST_W, rand() % ST_H); if (st_wants.sleep) st_wants.sleep = false; if (st_wants.launcher) st_wants.launcher = false; return n < 1500; }
 
 // Into the town, its menu and back, one touch after the answer to the last one has been read. What it prints is main.c's own line.
 static bool visit(int n)
@@ -151,6 +181,77 @@ static bool visit(int n)
     return true;
 }
 
+// Sleep: what ends it, how long it lasts, what the world has done and which picture is on the glass.
+static bool once(int n) { if (n == 0) { tap(500, 780, 100); return true; } return false; }
+static bool to_sleep(int n) { if (n == 0) { tap(500, 780, 100); return true; } st_wants.sleep = true; tap(500, 780, 100); return n < 9; }
+static bool to_launcher(int n) { if (n == 0) { tap(500, 780, 100); return true; } st_wants.launcher = true; tap(500, 780, 100); return n < 9; }
+static int boot(st_start_t how, bool (*script)(int))          // 1: awake, 2: asleep again, 3: launcher
+{
+    s_how = how; s_script = script; s_n = 0; s_inputs = 0; s_ready = 0; s_next = 0; s_pic_on = s_pic_now = 0; s_sleep_s = 0;
+    s_f = (finger_t){ 0 };
+    int r = setjmp(s_end);
+    if (!r) app_main();
+    return r;
+}
+static void naps(void)
+{
+    g_store = s_may_sleep = true;
+    be_init_world(&st_game, 11, 0, 0, 0);
+    st_nav.speed = 1;
+    store_open();
+    CHECK(world_save());
+    settings_save();
+    CHECK(boot(ST_START, to_sleep) == 2 && s_sleep_s > 290 && s_sleep_s <= 302);
+    uint32_t m0 = st_game.months, woke = 0, flips = 0;
+    int64_t t0 = s_us;
+    while (s_sleep_s && woke < 50) {                          // the clock wakes it again and again
+        s_us += (int64_t)s_sleep_s * 1000000 + 1500000;
+        uint32_t before = st_game.months;
+        CHECK(boot(ST_WOKE_TIMER, NULL) == 2 && !s_inputs);
+        woke++;
+        CHECK(st_game.months == m0 + woke || st_game.decision);
+        flips += st_game.months != before;
+        CHECK(s_sleep_s <= 302);
+    }
+    CHECK(woke == 24 || st_game.decision || st_game.ext.ended == 1);
+    CHECK(flips + 1 >= woke);
+    CHECK((s_us - t0) / 1000000 < 24 * 300 + 60);              // no drift
+    uint32_t m1 = st_game.months;
+    s_us += 86400000000LL;
+    CHECK(boot(ST_WOKE_KEY, once) == 1 && s_inputs == 1);       // a day later: the world of the last picture
+    CHECK(st_game.months == m1);
+    printf("asleep: %u pictures, %u months, %s\n", (unsigned)woke, (unsigned)(m1 - m0), st_game.decision ? "then a question" : "then two years were over");
+
+    st_game.decision = 0; st_game.ext.ended = 0; world_save();
+    CHECK(boot(ST_START, to_sleep) == 2 && s_sleep_s);
+    s_us += 302000000; s_key_at = s_us + 900000;               // a button goes down while the panel draws
+    CHECK(boot(ST_WOKE_TIMER, once) == 1 && s_inputs == 1);
+    s_key_at = 0;
+
+    st_game.decision = 0; world_save();                        // the launcher came in between: at a button, then no more clock
+    CHECK(boot(ST_START, to_sleep) == 2 && s_sleep_s);
+    s_us += 100000000;
+    CHECK(boot(ST_WOKE_LOST, to_sleep) == 2 && s_inputs == 1 && !s_sleep_s);
+    s_us += 900000000;
+    CHECK(boot(ST_WOKE_LOST, once) == 1 && s_inputs == 1);
+    st_game.decision = 0; world_save();                        // and at the clock
+    CHECK(boot(ST_START, to_sleep) == 2 && s_sleep_s);
+    s_us += (int64_t)s_sleep_s * 1000000 + 9000000;
+    CHECK(boot(ST_WOKE_LOST, NULL) == 2 && !s_inputs && !s_sleep_s);
+
+    s_battery = 5;
+    CHECK(boot(ST_START, to_sleep) == 2 && !s_sleep_s);
+    s_battery = 80;
+    CHECK(boot(ST_START, to_sleep) == 2 && s_sleep_s);
+    s_us = 5000000;                                            // the power was off: the clock starts again
+    m0 = st_game.months;
+    CHECK(boot(ST_WOKE_LOST, once) == 1 && s_inputs == 1);
+    CHECK(st_game.months <= m0 + 1);
+    CHECK(boot(ST_START, to_launcher) == 3);
+}
+
+const char *__asan_default_options(void);
+const char *__asan_default_options(void) { return "detect_leaks=0"; }      // app_main never frees, and here it starts many times
 int main(int argc, char **argv)
 {
     static uint8_t none;
@@ -162,6 +263,8 @@ int main(int argc, char **argv)
     if (!setjmp(s_end)) app_main();
     if (times) return 0;
     CHECK(s_draws > 300);
-    printf("%s (%d pictures drawn, %u numbers on the glass, %d full ones, %.0f minutes)\n", s_bad ? "loop tests FAILED" : "loop tests passed", (int)s_draws, (unsigned)s_pic_on, s_fulls, (double)s_us / 6e7);
+    printf("awake: %d pictures drawn, %u numbers on the glass, %d full ones, %.0f minutes\n", (int)s_draws, (unsigned)s_pic_on, s_fulls, (double)s_us / 6e7);
+    naps();
+    puts(s_bad ? "loop tests FAILED" : "loop tests passed, awake and asleep");
     return s_bad != 0;
 }

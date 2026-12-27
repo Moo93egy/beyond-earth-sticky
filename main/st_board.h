@@ -14,7 +14,13 @@ typedef struct { st_event_kind_t kind; int16_t x0, y0, x1, y1; uint32_t pic; int
 
 typedef struct { uint16_t hz, ms; } st_tone_t;          // a melody ends with { 0, 0 }; hz 0 is a pause
 
-esp_err_t st_board_init(bool *woke);                    // woke: by the AI button from deep sleep
+typedef enum {
+    ST_START,           // power, reset, or chosen in a launcher
+    ST_WOKE_KEY,        // from st_board_sleep by a button
+    ST_WOKE_TIMER,      // from st_board_sleep because the time was over
+    ST_WOKE_LOST        // from st_board_sleep, but another firmware ran in between and nobody knows what ended it
+} st_start_t;
+esp_err_t st_board_init(st_start_t *how);
 esp_err_t st_panel_init(void);
 esp_err_t st_input_init(void (*finger_down)(int x, int y, uint32_t pic));
 bool st_board_event(st_event_t *e, int wait_ms);
@@ -33,7 +39,10 @@ void st_panel_same(uint32_t pic);                       // a new number for the 
 void st_board_play(const st_tone_t *melody);
 int st_board_battery(void);                             // percent, -1 unknown
 bool st_board_powered(void);                            // on USB power
-void st_board_sleep(void) __attribute__((noreturn));    // until the AI button is pressed
+bool st_board_key(void);                                // a button is down, works before st_input_init
+bool st_board_launched(void);                           // a launcher started this firmware
+void st_board_sleep(uint32_t seconds) __attribute__((noreturn));    // until a button is pressed or, unless 0, the time is over
+void st_board_launcher(void) __attribute__((noreturn));             // back to the launcher
 
 #ifdef __cplusplus
 }

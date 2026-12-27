@@ -12,7 +12,7 @@ Folotoy AI Passport, the ESP-Mosaico and the CardputerZero, with new screens for
 | Tap a person, tap again | meet them, help them or decide for them |
 | Swipe left or right | next page, or the next person in a town |
 | UP / DOWN | next city, person or page |
-| AI button | pause the clock or go on; hold it 2 seconds to sleep; press it to wake |
+| AI button | pause the clock or go on; hold it 2 seconds to sleep; any button wakes it |
 | Clock button at the top | one picture is a month, a season or a year |
 | ? | help for the screen you see |
 
@@ -24,8 +24,9 @@ Folotoy AI Passport, the ESP-Mosaico and the CardputerZero, with new screens for
 - Your realm, Goal, Ways to win: the eight endings and how far you are. The world goes on after each of them.
 - A dashed box is an order that is not possible now. War, attacks and other drastic orders ask for a second tap, and that
   tap only counts once the question is on the glass.
-- Asleep, the last picture stays on the panel. The world goes on by one month for every 10 minutes, two years at most,
-  and stops at the first question.
+- Asleep, the world goes on by one month every 5 minutes and the picture on the panel with it, two years at most. It stops
+  at the first question. Below 6% battery the picture stays as it is.
+- With bmorcelli's Launcher, waking goes straight back to the game. The way to the Launcher is Settings, Open the Launcher.
 - A click means that the touch was taken. Until the picture answers, touching the same thing again changes nothing.
 - The world is saved 15 seconds after an order, once you pause, every 5 minutes, and before sleep.
 - Settings: sound, sleep after 5 or 15 minutes (on battery only), turn the picture around, clean the screen.

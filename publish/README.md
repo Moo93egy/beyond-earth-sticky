@@ -22,7 +22,7 @@ route is closing, so `seeed/firmware.json` is only kept as the record of the tex
 ## bmorcelli's Launcher
 
 Without a catalog: copy the merged image to the SD card, or upload it on the Launcher's web page, and install it there.
-In the Launcher's settings turn "DeepSleep starts Launcher" off, or waking the game opens the Launcher.
+Since 0.2.1 waking goes straight back to the game. With 0.2.0, turn "DeepSleep starts Launcher" off in the Launcher.
 
 Catalog: ask in an issue, ready in [launcher-issue.md](launcher-issue.md), or publish on M5Burner. The link to the image
 only works once the GitHub release 0.2.0 exists and the repository is public.
