@@ -8,7 +8,7 @@
   "mode": "flash",
   "status": "beta",
   "summary": "A small civilization on e-paper: grow cities, meet people, face rivals, and leave for Mars.",
-  "description": "Beyond Earth is a civilization game made for the touch e-paper screen. Lead a nation through four eras on a world map: visit towns, decide for the people in them, choose sciences and laws, deal with rivals, and reach one of eight endings, from a colony on Mars to a union of all nations. The clock is slow and the last picture stays on the panel while the device sleeps. No account and no network needed; the world is saved on the device.",
+  "description": "Beyond Earth is a civilization game made for the touch e-paper screen. Lead a nation through five eras on a world map: visit towns, decide for the people in them, choose sciences and laws, deal with rivals, and reach one of eight endings, from a colony on Mars to a union of all nations. The clock is slow and the last picture stays on the panel while the device sleeps. No account and no network needed; the world is saved on the device.",
   "author": {
     "name": "Moo93egy",
     "url": "https://github.com/Moo93egy"
@@ -29,7 +29,7 @@
     "devices": [
       "reterminal-sticky"
     ],
-    "notes": "Version 0.2.1 was tested on a real reTerminal Sticky by the author. No accessories needed."
+    "notes": "Version 0.6.0 was tested on a real reTerminal Sticky by the author. No accessories needed."
   },
   "assets": {
     "preview": "assets/preview.jpg",
@@ -46,9 +46,9 @@
   "flash": {
     "versions": [
       {
-        "version": "0.2.1",
+        "version": "0.6.0",
         "channel": "beta",
-        "manifestPath": "firmware/0.2.1/manifest.json"
+        "manifestPath": "firmware/0.6.0/manifest.json"
       }
     ]
   }

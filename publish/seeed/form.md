@@ -2,8 +2,9 @@
 
 Form: https://www.seeedstudio.com/sticky/playground/firmware/ , "Submit with the form". Read on 2026-12-26.
 
-0.2.0 was sent as a new project on 2026-12-27 and is on the Playground (seen 2026-12-29). Send a new version as "Update an existing project", "Update a .bin project": it asks only for the project, version, image,
-notes, channel, name and email. Don't send a second new project.
+0.2.0 was sent as a new project on 2026-12-27 and is on the Playground (seen 2026-12-29). Send a new
+version as "Update an existing project", "Update a .bin project": it asks only for the project, version, image, notes,
+channel, name and email. Don't send a second new project.
 
 | Field | Enter |
 |---|---|
@@ -15,9 +16,9 @@ notes, channel, name and email. Don't send a second new project.
 | License | MIT |
 | Real photo | `publish/seeed/assets/preview.jpg` |
 | Logo | leave empty |
-| Version | 0.2.1 |
-| Complete image | `beyond-earth-sticky-0.2.1.bin` (written at 0x0) |
-| Channel | Beta |
+| Version | 0.6.0 |
+| Complete image | `beyond-earth-sticky-0.6.0.bin` (written at 0x0) |
+| Channel | Stable, as 0.2.0 is listed |
 | I flashed this exact package ... | tick it yourself |
 | Project page | https://github.com/Moo93egy/beyond-earth-sticky |
 | Author / submitter name | Moo93egy |
@@ -28,11 +29,16 @@ notes, channel, name and email. Don't send a second new project.
 ## Release & device test notes (up to 1000)
 
 ```text
-0.2.1: sleep and waking. Waking goes straight back to the game, also with bmorcelli's Launcher installed; UP, DOWN and AI all wake it; the sleep picture is redrawn every 5 minutes as the world moves on, for two hours at most. One merged image for address 0x0.
+0.6.0, a much bigger game. New since 0.2.0:
+- Choose Calm, Fair or Hard. Rivals follow secret plans and can win; hunger, fever and revolt come in steps you can turn.
+- Journeys to strange places and flights with a crew, with answers that show their chance.
+- You are a ruler who grows old and chooses an heir; every ten years the people ask for a promise.
+- War in three choices, with generals.
+- A fifth era under the sea, twists in every new world, tales that remember, scars and roads on the map.
+- Any button wakes the game, straight back to it, and the sleep picture is redrawn every 5 minutes for up to two hours.
+- After a rocket launch the game goes back to the screen it was ordered from.
 
-What is in it: a world map with towns to visit, four eras, 18 kinds of deals with rivals, world ages that change the map, and eight endings. The world is saved on the device and goes on after sleep and power off.
-
-Tested by the author on a real reTerminal Sticky: sleep, waking and opening the Launcher in 0.2.1; first start, the main game, touch and buttons, power off and on, and installing again in 0.2.0. Built with ESP-IDF 5.4.
+Worlds from 0.2.0 load and go on. One merged image for address 0x0. Tested by the author on a real reTerminal Sticky. Built with ESP-IDF 5.4.
 ```
 
 ## Usage instructions (up to 2000)

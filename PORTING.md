@@ -2,7 +2,7 @@
 
 For the Folotoy AI Passport, the ESP-Mosaico and the CardputerZero. Source: this repository, commit 9a645b2 (0.2.0);
 `git diff 42dec71 9a645b2 -- main/game` shows every change to the rules since 0.1.3.
-State: compiled for the Sticky and tested on a PC. Not yet tried on a board.
+State: tested on a PC and on a real Sticky.
 
 ## What is new in the game
 
