@@ -3,9 +3,9 @@
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 F="-O1 -g -Wall -Wextra -Wno-sign-compare -Wno-format-truncation -fsanitize=address,undefined -fno-sanitize-recover=undefined -DST_TEST -Imain -Imain/game"
-SIM="main/game/be_sim.c main/game/be_rival.c main/game/be_age.c main/game/be_peril.c main/game/be_trip.c main/game/be_era.c"
+SIM="main/game/be_sim.c main/game/be_rival.c main/game/be_age.c main/game/be_peril.c main/game/be_trip.c main/game/be_house.c main/game/be_era.c"
 ( cc $F $SIM tests/test_sim.c -lm -o "$T/sim" && "$T/sim" && : > "$T/sim.ok" ) > "$T/sim.log" 2>&1 &
-( cc $F $SIM tests/test_save.c -lm -o "$T/save" && "$T/save" tests/worlds-v4.bin tests/worlds-v7.bin tests/worlds-v8.bin tests/worlds-v9.bin && : > "$T/save.ok" ) > "$T/save.log" 2>&1 &
+( cc $F $SIM tests/test_save.c -lm -o "$T/save" && "$T/save" tests/worlds-v4.bin tests/worlds-v7.bin tests/worlds-v8.bin tests/worlds-v9.bin tests/worlds-v10.bin && : > "$T/save.ok" ) > "$T/save.log" 2>&1 &
 ( cc $F main/st_slots.c tests/test_slots.c -o "$T/slots" && "$T/slots" && : > "$T/slots.ok" ) > "$T/slots.log" 2>&1 &
 ( cc $F main/st_touch.c tests/test_touch.c -o "$T/touch" && "$T/touch" && : > "$T/touch.ok" ) > "$T/touch.log" 2>&1 &
 mkdir -p "$T/stub/freertos"

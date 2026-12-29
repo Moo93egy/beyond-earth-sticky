@@ -158,6 +158,65 @@ static void sea_signs(const be_game_t *g)
     }
 }
 
+// what happened to the land: burnt woods, walls without people, holes from the sky, a mountain that smokes
+static void scar(int cx, int cy, int kind, uint32_t h, bool smoke)
+{
+    switch (kind) {
+    case BE_SC_BURNT:
+        for (int k = 0; k < 4; k++) {
+            int x = cx - 9 + k * 6, y = cy + 2 + (int)(h >> (k * 3) & 5), n = 6 + (int)(h >> (k + 9) & 3);
+            for (int j = 0; j < n; j++) ink(x, y - j, 0);
+            ink(x + 1, y, 0); ink(x - 1, y, 0); ink(x + 1, y - n + 2, 0); ink(x + 2, y - n + 1, 0); ink(x - 1, y - n + 3, 0);
+        }
+        break;
+    case BE_SC_RUIN:
+        for (int j = -9; j <= 9; j++) for (int i = -11; i <= 11; i++) ink(cx + i, cy + j, 255);
+        for (int i = -10; i <= 10; i++) { ink(cx + i, cy + 8, 0); if (i % 4) ink(cx + i, cy + 9, 0); }
+        for (int k = 0; k < 4; k++) { static const uint8_t tall[4] = { 13, 6, 10, 4 }; for (int j = 0; j < tall[(k + h) & 3]; j++) for (int i = 0; i < 3; i++) if (j + 1 < tall[(k + h) & 3] || i != 1) ink(cx - 9 + k * 5 + i, cy + 7 - j, 0); }
+        break;
+    case BE_SC_CRATER:
+        for (int y = -7; y <= 7; y++) for (int x = -10; x <= 10; x++) { int d = x * x + y * y * 2; if (d <= 100) ink(cx + x, cy + y, d >= 74 ? 0 : x + y < -2 ? 60 : 255); }
+        break;
+    case BE_SC_VOLCANO:
+        peak(cx, cy + 10, 26, 19, false);
+        for (int i = -4; i <= 4; i++) for (int j = 0; j < 4; j++) ink(cx + i, cy - 5 - j, j < 2 && i > -4 && i < 4 ? 0 : 255);
+        for (int k = 0; k < (smoke ? 4 : 1); k++) for (int y = -4; y <= 4; y++) for (int x = -4; x <= 4; x++) if (x * x + y * y <= 9 + k * 2) ink(cx + x + k * 3, cy - 12 - k * 5 + y, smoke || x * x + y * y > 5 ? 0 : 255);
+        break;
+    default: break;
+    }
+}
+// Roads between the cities of one realm and between friends: each to its neighbours, and never over water.
+static bool friends(const be_game_t *g, int a, int b)
+{
+    return a == b || be_twist(g, BE_TW_ROADS) || (((g->nation[a].pact | g->nation[a].ally) >> b) & 1);
+}
+static void roads(const be_game_t *g)
+{
+    for (int i = 0; i < BE_CITIES; i++) for (int j = 0; j < i; j++) {
+        const be_city_t *a = &g->city[i], *b = &g->city[j];
+        if (!a->used || !b->used || a->site != BE_SITE_EARTH || b->site != BE_SITE_EARTH || !friends(g, a->owner, b->owner)) continue;
+        int d = (a->x - b->x) * (a->x - b->x) + (a->y - b->y) * (a->y - b->y);
+        bool on = d <= 80;
+        for (int k = 0; k < BE_CITIES && on; k++) {  // somebody lies between them: the road goes there
+            const be_city_t *c = &g->city[k];
+            if (k == i || k == j || !c->used || c->site != BE_SITE_EARTH || !friends(g, a->owner, c->owner) || !friends(g, b->owner, c->owner)) continue;
+            int da = (a->x - c->x) * (a->x - c->x) + (a->y - c->y) * (a->y - c->y), db = (b->x - c->x) * (b->x - c->x) + (b->y - c->y) * (b->y - c->y);
+            if (da < d && db < d) on = false;
+        }
+        if (!on) continue;
+        int x0 = a->x * ST_MAP_TILE + 9, y0 = a->y * ST_MAP_TILE + 9, x1 = b->x * ST_MAP_TILE + 9, y1 = b->y * ST_MAP_TILE + 9;
+        int bend = (int)(p_hash((uint32_t)i, (uint32_t)j, g->map_seed) % 25) - 12, len = p_max(p_max(x1 - x0, x0 - x1), p_max(y1 - y0, y0 - y1));
+        int mx = (x0 + x1) / 2 + (y1 - y0) * bend / 80, my = (y0 + y1) / 2 - (x1 - x0) * bend / 80;
+        for (int pass = 0; pass < 2 && on; pass++)
+            for (int s = 0; s <= len && on; s++) {
+                int u = len - s, x = (x0 * u * u + 2 * mx * u * s + x1 * s * s) / (len * len), y = (y0 * u * u + 2 * my * u * s + y1 * s * s) / (len * len);
+                if ((unsigned)x >= ST_MAP_W || (unsigned)y >= ST_MAP_H || !(s_shore[y * ST_MAP_W + x] & LAND_BIT)) { on = false; break; }
+                if (!pass) continue;
+                for (int q = -2; q <= 2; q++) if (len == x1 - x0 || len == x0 - x1) ink(x, y + q, q == -2 || q == 2 ? 0 : 255); else ink(x + q, y, q == -2 || q == 2 ? 0 : 255);
+            }
+    }
+}
+
 static void base_map(const be_game_t *g)
 {
     enum { T = ST_MAP_TILE };
@@ -175,6 +234,7 @@ static void base_map(const be_game_t *g)
             s_base[i] = (uint8_t)v;
         }
     sea_signs(g);
+    roads(g);
     // hills, woods and deserts as small signs, away from the coast and the cities
     for (int ty = 0; ty < BE_MAP_H; ty++)
         for (int tx = 0; tx < BE_MAP_W; tx++) {
@@ -186,7 +246,9 @@ static void base_map(const be_game_t *g)
                 if (c->used && c->site == BE_SITE_EARTH && c->x == tx && (c->y == ty || c->y == ty - 1)) city = true;
             }
             if (city || s_shore[cy * ST_MAP_W + cx] < LAND_BIT + 6) continue;
-            int jx = (int)(h % 5) - 2, jy = (int)(h >> 4) % 5 - 2;
+            int jx = (int)(h % 5) - 2, jy = (int)(h >> 4) % 5 - 2, was = be_scar_at(g, tx, ty);
+            if (was) { scar(cx, cy, was, h, g->ext7.smoke); continue; }
+            if (s_base[cy * ST_MAP_W + cx] == 0 || s_base[(cy + 4) * ST_MAP_W + cx] == 0 || s_base[(cy - 4) * ST_MAP_W + cx] == 0 || s_base[cy * ST_MAP_W + cx - 5] == 0 || s_base[cy * ST_MAP_W + cx + 5] == 0) continue;       // a road
             if (t == BE_TER_HILL) {
                 peak(cx + 5 + jx, cy + 6 + jy, 14, 10, false);
                 peak(cx - 3 + jx, cy + 8 + jy, 18, 15 + (int)(h >> 8 & 3), true);
@@ -250,6 +312,9 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
         const be_city_t *c = &g->city[i];
         id = (id ^ (c->used && c->site == BE_SITE_EARTH ? (uint32_t)(1 + c->owner + c->x * 4 + c->y * 128) : 0)) * 16777619u;
     }
+    for (int i = 0; i < BE_SCARS; i++) id = (id ^ (uint32_t)(g->ext7.scar[i].kind + g->ext7.scar[i].x * 8 + g->ext7.scar[i].y * 256)) * 16777619u;
+    for (int n = 0; n < BE_NATIONS; n++) id = (id ^ (uint32_t)(g->nation[n].pact | g->nation[n].ally)) * 16777619u;
+    id = (id ^ g->ext7.smoke) * 16777619u;
     if (world != s_shore_id) { shore(g); s_shore_id = world; s_base_id = 0; }
     if (id != s_base_id) { owners(g); base_map(g); s_base_id = id; }
     for (int j = 0; j < ST_MAP_H; j++) memcpy(&px[(y + j) * ST_W + x], &s_base[j * ST_MAP_W], ST_MAP_W);

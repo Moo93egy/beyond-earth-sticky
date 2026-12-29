@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0 (test version)
+
+A house of your own, and a world that remembers. Rulers, promises and tales come to older worlds too; twists need a new one.
+
+- You are a ruler with a gift and a flaw, and you grow old. When the ruler dies or hands over the crown, you choose one
+  of three who could come next. More, Your house shows them all.
+- Every new world gets two of twelve twists: two moons, a sleeping mountain, a rival who cannot die, empty mines, black
+  soil, falling stars, three brothers and more. They change the rules, for the rivals as well. More, This world.
+- Every ten years the people want a promise. You pick one of three, out of twelve kinds. They remember if it was kept.
+- 66 tales that remember: cities taken and lost, old rulers, people who came back from a journey, wars, broken promises.
+- The map keeps scars: burnt land after a war, ruins, craters and the mountain. Roads run between friends.
+- Rivals burn land and leave ruins in their own wars. 6 new pictures.
+
 ## 0.4.0 (test version)
 
 Journeys. They come to every world, older ones too.

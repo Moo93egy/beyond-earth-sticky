@@ -2,6 +2,7 @@
 #pragma once
 #include "be_sim.h"
 
+static inline int p2(int v) { return v * v; }
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 // be_sim.c
@@ -53,6 +54,25 @@ bool is_trip_decision(int d);
 bool trip_text(const be_game_t *g, char *buf, size_t n);
 const char *trip_option(const be_game_t *g, int opt);
 int trip_answer(be_game_t *g, int opt, const char **msg);              // 0 can't be paid, 1 done, 2 another question follows
+
+// be_house.c: rulers, twists, promises, memories, scars
+enum { BE_HP_FOOD = 0, BE_HP_GOLD, BE_HP_SCI, BE_HP_METAL, BE_HP_ARMY };
+int house_pct(const be_game_t *g, int n, int what);  // 100 = as usual
+int house_mood(const be_game_t *g, int n);
+int house_health(const be_game_t *g);
+int house_luck(const be_game_t *g);                  // for the chances on a journey
+bool house_builds(const be_game_t *g);               // one more month of work on a great work
+void house_burnt(be_game_t *g, int city);
+bool city_ruin(be_game_t *g, int city);              // false: it is their last one
+void deed(be_game_t *g, int kind, int a, int b, const char *name);
+void house_step(be_game_t *g);
+bool is_house_decision(int d);
+bool house_text(const be_game_t *g, char *buf, size_t n);
+const char *house_option(const be_game_t *g, int opt);
+int house_options(const be_game_t *g);
+void house_hint(const be_game_t *g, int opt, char *buf, size_t n);
+int house_answer(be_game_t *g, int opt, const char **msg);             // 0 can't be paid
+bool apply_fx(be_game_t *g, const be_tale_ch_t *ch, int opt, int city, const char **msg);          // be_sim.c
 
 // be_age.c: ages, more events, endings
 void ages_step(be_game_t *g);

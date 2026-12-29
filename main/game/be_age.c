@@ -28,7 +28,11 @@ const char *be_age_desc(int age)
     return age > 0 && age < BE_AGE_COUNT ? d[age] : "";
 }
 
-void ages_new(be_game_t *g, int months) { g->ext4.age_due = (uint16_t)(g->months + (uint32_t)(months + rnd(g, months / 2 + 1))); }
+void ages_new(be_game_t *g, int months)
+{
+    if (be_twist(g, BE_TW_WILD)) months /= 2;
+    g->ext4.age_due = (uint16_t)(g->months + (uint32_t)(months + rnd(g, months / 2 + 1)));
+}
 
 // Finds a free place near the cities of a nation and founds a town there. Two places stay free for the colonies.
 static int found_city(be_game_t *g, int owner)
@@ -40,7 +44,7 @@ static int found_city(be_game_t *g, int owner)
         int home = random_city_of(g, owner);
         if (home < 0) return -1;
         int x = g->city[home].x + rnd(g, 13) - 6, y = g->city[home].y + rnd(g, 11) - 5, ter = be_terrain(g, x, y);
-        if (x < 1 || y < 1 || x >= BE_MAP_W - 1 || y >= BE_MAP_H - 1 || ter < BE_TER_PLAIN || ter == BE_TER_SNOW) continue;
+        if (x < 1 || y < 1 || x >= BE_MAP_W - 1 || y >= BE_MAP_H - 1 || ter < BE_TER_PLAIN || ter == BE_TER_SNOW || be_scar_at(g, x, y) == BE_SC_VOLCANO) continue;
         bool ok = true;
         for (int i = 0; i < BE_CITIES && ok; i++) {
             const be_city_t *c = &g->city[i];
@@ -87,7 +91,7 @@ void ages_step(be_game_t *g)
         int a;
         do a = 1 + rnd(g, BE_AGE_COUNT - 1); while (a == X->age_last || (a == BE_AGE_SEAS && X->sea >= 14));
         X->age = (uint8_t)a;
-        X->age_left = (uint16_t)(72 + rnd(g, 73));
+        X->age_left = (uint16_t)((72 + rnd(g, 73)) / (be_twist(g, BE_TW_WILD) ? 2 : 1));
         if (X->age_n < 255) X->age_n++;
         if (a == BE_AGE_SEAS) X->sea = (int8_t)clampi(X->sea + 7, -14, 14);       // the coast stays changed
         if (a == BE_AGE_WINTER) X->sea = (int8_t)clampi(X->sea - 7, -14, 14);     // the water is bound in ice
@@ -289,6 +293,7 @@ bool age_decide(be_game_t *g, int opt, const char **msg)
         else { P->food += 200; add_health(c, -4); *msg = "+200 food. It tastes odd"; }
         break;
     case BE_D_HEIR:
+        g->ext7.raised = opt ? 2 : 1;                // the first of the heirs will be like that
         if (opt == 0) { P->science += 200; add_prestige(g, 0, 10); *msg = "+200 science"; }
         else { P->army += 60 + P->army / 10; *msg = "The soldiers cheer"; }
         break;

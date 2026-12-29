@@ -142,6 +142,8 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
     st_nav.depth = 0;
     be_init_world(&st_game, seed, era, (int)(seed % BE_MAPK_COUNT), 0);
     if (months < 500) be_set_difficulty(&st_game, era % 2 ? BE_DIFF_HARD : BE_DIFF_FAIR);        // the long ones stay calm: they shall reach Mars
+    static const uint8_t tw[4][2] = { { BE_TW_VOLCANO, BE_TW_ROADS }, { BE_TW_STARS, BE_TW_UNDYING }, { BE_TW_MOONS, BE_TW_VOLCANO }, { BE_TW_RUINS, BE_TW_BROTHERS } };
+    if (months < 500) be_set_twists(&st_game, tw[era][0], tw[era][1]);
     play(months, months > 500);
     if (st_game.game_over) printf("  (world %d fell in %d)\n", era, st_game.year);
     st_nav.help_seen = ~0u;
@@ -177,7 +179,7 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
         { MV_RESEARCH, "research" }, { MV_LAWS, "laws" }, { MV_FAMILIES, "families" }, { MV_HEROES, "heroes" }, { MV_SETTINGS, "settings" },
         { MV_WAYS, "ways" }, { MV_HELP, "help" }, { MV_RUNS, "runs" }, { MV_CONFIRM_NEW, "new" } };
     for (size_t k = 0; k < sizeof(more) / sizeof(more[0]); k++) { open_screen(more[k].scr, 0); all_pages(N(more[k].name)); }
-    for (int k = 0; k < 4; k++) { open_screen(MV_MORE, k); snprintf(t, sizeof(t), "e%d-more%d", era, k); all_pages(t); }
+    for (int k = 0; k < 3; k++) { open_screen(MV_MORE, k); snprintf(t, sizeof(t), "e%d-more%d", era, k); all_pages(t); }
     {                                                    // danger: every plan, known and secret, every crisis, the coalition
         be_ext5_t keep = st_game.ext5;
         be_ext5_t *X = &st_game.ext5;
@@ -244,6 +246,33 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
         st_game = *back; free(back);
         st_game.decision = 0; st_game.ext6 = keep;
     }
+    {                                                    // the ruling house, twists, promises, memories, scars
+        be_game_t *back = malloc(sizeof(be_game_t));
+        *back = st_game;
+        be_ext7_t *H = &st_game.ext7;
+        snprintf(H->last, sizeof(H->last), "Oona"); H->last_from = 1950; H->last_to = 1990; H->reigns = 3; H->gift = 4; H->flaw = 5;
+        for (int k = 0; k < 13; k++) {
+            H->vow = (uint8_t)k; H->vow_goal = 120000; H->vow_end = (uint16_t)(st_game.months + k * 9); H->twist[0] = (uint8_t)k; H->twist[1] = (uint8_t)((k + 5) % 13);
+            if (k > 8) st_game.nation[0].leader_age = 60;
+            open_screen(MV_HOUSE, 0); snprintf(t, sizeof(t), "e%d-house%d", era, k); all_pages(t); open_screen(MV_THIS, 0); snprintf(t, sizeof(t), "e%d-this%d", era, k); all_pages(t);
+            open_screen(MV_REALM, 3); snprintf(t, sizeof(t), "e%d-realm3-%d", era, k); all_pages(t);
+            st_nav.depth = 0; H->offer[0] = (uint8_t)(1 + k % 12); H->offer[1] = (uint8_t)(1 + (k + 1) % 12); H->offer[2] = (uint8_t)(1 + (k + 2) % 12);
+            st_game.decision = BE_D_TWISTS; st_game.d_a = (uint8_t)(k ? k : 1); st_game.d_b = (uint8_t)(1 + (k + 4) % 12); snprintf(t, sizeof(t), "e%d-twists%d", era, k); look(t); check_targets(t); picture(t, false);
+            st_game.decision = BE_D_VOW; snprintf(t, sizeof(t), "e%d-vow%d", era, k); look(t); check_targets(t); picture(t, false);
+            st_game.decision = BE_D_VOW_END; st_game.d_a = k & 1; st_game.d_b = (uint8_t)(k ? k : 1); snprintf(t, sizeof(t), "e%d-vowend%d", era, k); look(t); check_targets(t); picture(t, false);
+            for (int i = 0; i < 3; i++) H->heir[i] = (be_heir_t){ "Rhiannona", 33, (uint8_t)(1 + (k + i) % 8), (uint8_t)(1 + (k + i * 3) % 8), (uint8_t)(i == 2) };
+            st_game.decision = BE_D_THRONE; st_game.d_a = (uint8_t)(1 + k % 3); snprintf(t, sizeof(t), "e%d-throne%d", era, k); look(t); check_targets(t); picture(t, false);
+            st_game.decision = 0;
+        }
+        for (int k = 0; k < 4; k++) { st_game.decision = BE_D_VOLCANO; st_game.d_a = 0; st_game.d_b = k > 1; H->warned = k & 1; snprintf(t, sizeof(t), "e%d-volcano%d", era, k); shot(t); check_targets(t); }
+        H->who = 1; H->city = 0; H->with = 1; H->of = 1; H->deed[0] = (be_deed_t){ 1987, 1, 0, 1, 0, "Brightmoor" };
+        for (int k = 0; k < BE_MEMORIES; k++) { H->mem = (uint8_t)k; st_game.decision = BE_D_MEMORY; st_game.d_a = (uint8_t)k; snprintf(t, sizeof(t), "e%d-memory%d", era, k); look(t); check_targets(t); picture(t, false); }
+        st_game.decision = 0;
+        for (int i = 0, k = 0; i < BE_CITIES && k < 12; i++) if (st_game.city[i].used && st_game.city[i].site == BE_SITE_EARTH) for (int q = 0; q < 2; q++, k++)
+            H->scar[k] = (be_scar_t){ (uint8_t)(1 + k % 4), (uint8_t)(st_game.city[i].x + (q ? 2 : -2) + 1), (uint8_t)(st_game.city[i].y + (q ? 1 : -1)), 0, 1990 };
+        H->smoke = 1; shot(N("map-scars"));
+        st_game = *back; free(back);
+    }
     for (int d = 1; d < BE_D_RUMOUR; d++)
         for (int a = 0; a < (d == BE_D_AGE ? BE_AGE_COUNT : d == BE_D_PLOT ? BE_CHAPTERS : d >= BE_D_LOAN_DUE && d <= BE_D_FREEDOM ? BE_NATIONS : 1); a++) {     // all questions
         st_nav.depth = 0;
@@ -289,8 +318,16 @@ static void first_minutes(void)
     shot_over("map-help");
     touch(400, 240); CHECK(!st_nav.help_open);
     shot("map");
+    // what is special about this world, and then the ruler: who are you?
+    for (int i = 0; i < 40 && st_game.decision != BE_D_TWISTS; i++) { s_now += 500; if (st_app_tick(s_now)) draw(); }
+    CHECK(st_game.decision == BE_D_TWISTS); shot("first-twists");
+    touch_text("Study it (+60 science)");
+    s_now += 3000; st_app_tick(s_now); draw();
+    CHECK(st_game.decision == BE_D_THRONE); shot("first-throne");
+    { char o[48]; snprintf(o, sizeof(o), "%s", be_decision_option(&st_game, 1)); touch_text(o); }
+    CHECK(!st_game.decision && st_game.ext7.gift == st_game.ext7.heir[1].gift && st_game.ext7.gift);
     uint32_t m0 = st_game.months;
-    for (int i = 0; i < 40; i++) { s_now += 500; if (st_app_tick(s_now)) draw(); }
+    for (int i = 0; i < 40; i++) { s_now += 500; if (st_game.decision) { st_game.decision = 0; draw(); } if (st_app_tick(s_now)) draw(); }
     CHECK(st_game.months - m0 >= 4 && st_game.months - m0 <= 5);      // slow: a month a picture, one each 4 s
     st_game.decision = 0; draw();
     touch(660, 25); CHECK(st_nav.speed == 2);
@@ -313,7 +350,7 @@ static void first_minutes(void)
     drag(500, 200, 200, 210); draw(); CHECK(view()->focus != was);
     touch(735, 420); CHECK(view()->screen == MV_PERSON_MENU);
     m0 = st_game.months;
-    for (int i = 0; i < 40; i++) { s_now += 500; if (st_app_tick(s_now)) draw(); }
+    for (int i = 0; i < 40; i++) { s_now += 500; if (st_game.decision) { st_game.decision = 0; draw(); } if (st_app_tick(s_now)) draw(); }
     CHECK(st_game.months == m0);                         // a menu stops the clock
     touch(100, 200); CHECK(view()->screen == MV_TOWN);
     touch(30, 20); CHECK(view()->screen == MV_WORLD);

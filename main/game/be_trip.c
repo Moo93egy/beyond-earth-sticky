@@ -246,6 +246,7 @@ static int odds_of(const be_game_t *g, int who, int way, int base)
         if (c->age > 55 && (way == STRONG || way == BOLD)) v -= 10;
         if (c->health < 40) v -= 10;
     }
+    v += house_luck(g);
     if (flight(g->ext6.trip) && g->ext6.load == BE_LOAD_PARTS) v += 12;
     return clampi(v, 8, 92);
 }
@@ -442,6 +443,7 @@ static bool trip_decide(be_game_t *g, int opt, const char **msg)
         T->lost = 0;
         snprintf(say, sizeof(say), "%s will not come home", g->cit[who].first);
         *msg = say;
+        deed(g, BE_DE_HERO, kind, 0, g->cit[who].first);
         kill_citizen(g, who, "is lost on a journey");
         add_prestige(g, 0, 10);
         if (far_kind(kind)) T->far_cd[kind - BE_TR_ROCKS] = 48;
@@ -540,11 +542,11 @@ static void new_place(be_game_t *g)
     be_ext6_t *T = &g->ext6;
     int s = -1;
     for (int i = 0; i < BE_PLACES; i++) if (!T->place[i].kind) s = i;
-    T->place_due = (uint16_t)(g->months + 40 + rnd(g, 40));
+    T->place_due = (uint16_t)(g->months + (40 + rnd(g, 40)) / (be_twist(g, BE_TW_RUINS) ? 2 : 1));
     if (s < 0) return;
     for (int t = 0; t < 80; t++) {
         int x = 2 + rnd(g, BE_MAP_W - 7), y = 2 + rnd(g, BE_MAP_H - 5), near = -1, nd = 1 << 20;
-        if (be_terrain(g, x, y) < BE_TER_PLAIN) continue;
+        if (be_terrain(g, x, y) < BE_TER_PLAIN || be_scar_at(g, x, y)) continue;
         bool free = true;
         for (int i = 0; i < BE_CITIES && free; i++) {
             const be_city_t *c = &g->city[i];
@@ -588,6 +590,7 @@ void trip_step(be_game_t *g)
 bool is_trip_decision(int d) { return d == BE_D_PLACE || d == BE_D_LOAD || d == BE_D_TRIP; }
 int be_decision_options(const be_game_t *g)
 {
+    if (is_house_decision(g->decision)) return house_options(g);
     if (g->decision == BE_D_TRIP) return at_end(&g->ext6) ? 2 : 3;
     if (g->decision == BE_D_LOAD) return 3;
     if (g->decision == BE_D_PLACE) { int16_t p[2]; return 1 + be_trip_people(g, g->ext6.place[g->d_a % BE_PLACES].kind, p, 2); }
@@ -650,6 +653,7 @@ void be_decision_hint(const be_game_t *g, int opt, char *buf, size_t n)
 {
     const be_ext6_t *T = &g->ext6;
     buf[0] = 0;
+    if (is_house_decision(g->decision)) { house_hint(g, opt, buf, n); return; }
     if (g->decision == BE_D_LOAD) { snprintf(buf, n, opt == 0 ? "60 more supplies" : opt == 1 ? "All goes a little better on the way" : "4 more people"); return; }
     if (g->decision == BE_D_PLACE) {
         int16_t p[2];

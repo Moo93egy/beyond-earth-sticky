@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BE_SAVE_VERSION 10
+#define BE_SAVE_VERSION 11
 
 #define BE_NATIONS   4    // nation 0 is the player
 #define BE_CITIES    18   // Earth cities + Moon base + Mars base
@@ -81,6 +81,11 @@ typedef enum {
     BE_D_PLACE,                   // d_a = the place on the map
     BE_D_LOAD,                    // what a crewed rocket takes along
     BE_D_TRIP,                    // a step of the journey: ext6.trip, step, scene
+    BE_D_TWISTS,                  // what is special about this world: d_a, d_b = be_twist_t
+    BE_D_THRONE,                  // who wears the crown: d_a = 1 at the beginning, 2 the ruler died, 3 stepped down
+    BE_D_VOW, BE_D_VOW_END,       // a promise to choose; d_a = 1 kept, 0 broken
+    BE_D_MEMORY,                  // a tale that remembers: d_a = ext7.mem
+    BE_D_VOLCANO,                 // d_a = the city, d_b = 0 smoke, 1 it has burst
     BE_D_COUNT
 } be_decision_t;
 
@@ -311,6 +316,38 @@ typedef struct {
     uint8_t reserve[40];
 } be_ext6_t;
 
+// The ruler and the heirs, twists of the world, promises, deeds that people remember, scars on the map.
+#define BE_TRAITS 9               // 0 and eight gifts; 0 and eight flaws
+typedef enum { BE_TW_NONE = 0, BE_TW_ORE, BE_TW_MOONS, BE_TW_UNDYING, BE_TW_VOLCANO, BE_TW_SOIL, BE_TW_RUINS, BE_TW_ROADS, BE_TW_LONG, BE_TW_WILD, BE_TW_PROUD, BE_TW_STARS, BE_TW_BROTHERS, BE_TW_COUNT } be_twist_t;
+typedef enum { BE_DE_NONE = 0, BE_DE_TOOK, BE_DE_LOST, BE_DE_KEPT, BE_DE_BROKEN, BE_DE_RULER, BE_DE_HERO, BE_DE_WAR, BE_DE_BUILT, BE_DE_FALL, BE_DE_RUIN, BE_DE_COUNT } be_deed_kind_t;
+typedef enum { BE_SC_NONE = 0, BE_SC_BURNT, BE_SC_RUIN, BE_SC_CRATER, BE_SC_VOLCANO, BE_SC_COUNT } be_scar_kind_t;
+#define BE_MEMORIES 66            // tales that remember
+#define BE_DEEDS 12
+#define BE_SCARS 16
+typedef struct { char name[10]; uint8_t age, gift, flaw, from; } be_heir_t;                    // from = citizen + 1, or 0: of the family
+typedef struct { uint16_t year; uint8_t kind, a, b, told; char name[BE_NAME]; } be_deed_t;     // a city, great work or promise; b nation; whose name
+typedef struct { uint8_t kind, x, y, pad; uint16_t year; } be_scar_t;
+// added in save v11; an older world has no twists, and its ruler no gift, until the first heir
+typedef struct {
+    int32_t vow_from, vow_goal;
+    uint32_t heard[3];                    // tales told lately
+    be_heir_t heir[3];                    // who could be next
+    be_deed_t deed[BE_DEEDS];
+    be_scar_t scar[BE_SCARS];
+    char house[BE_NAME];                  // the ruling family
+    char last[10];                        // the ruler before, and their years
+    uint16_t last_from, last_to, since_year;
+    uint8_t gift, flaw, reigns, raised;   // raised: which heir the council was told to prefer, 1 clever, 2 brave
+    uint8_t crowning, intro;              // a question still to ask: the crown (see BE_D_THRONE), the twists
+    uint8_t twist[2], undying;            // be_twist_t; the nation of the ruler who cannot die
+    uint8_t vx, vy, smoke, warned;        // the sleeping mountain
+    uint8_t vow, vow_last, offer[3], kept, broken;
+    uint8_t mem, who, city, with, of;     // the tale being told, and who is in it: citizen + 1, city, nation, deed + 1
+    uint16_t volcano_due, vow_due, vow_end, mem_due;   // g->months
+    uint16_t peace;                       // months without a war
+    uint8_t reserve[40];
+} be_ext7_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version;
@@ -365,6 +402,7 @@ typedef struct {
     be_ext4_t ext4;               // added in save v8: ages, deals with rivals, more endings
     be_ext5_t ext5;               // added in save v9: difficulty, plans of the rivals, league, crises
     be_ext6_t ext6;               // added in save v10: journeys
+    be_ext7_t ext7;               // added in save v11: rulers, twists, promises, memories, scars
     uint32_t checksum;
 } be_game_t;
 
@@ -594,6 +632,26 @@ bool be_far_can(const be_game_t *g, int k, const char **why);
 void be_far_cost(int k, int *gold, int *fuel);
 int be_decision_options(const be_game_t *g);         // 2 or 3 answers
 void be_decision_hint(const be_game_t *g, int opt, char *buf, size_t n);      // the chance, or what it brings; may be empty
+
+// ---------- the ruling house, twists, promises, memories (be_house.c) ----------
+typedef enum { BE_MP_NONE = 0, BE_MP_GATE, BE_MP_BOOK, BE_MP_LETTER, BE_MP_SPY, BE_MP_CROWD, BE_MP_STATUE, BE_MP_LIGHT, BE_MP_CHILD, BE_MP_RUIN, BE_MP_SWORDS, BE_MP_CRANE, BE_MP_MASK, BE_MP_TENT, BE_MP_TREE,
+               BE_MP_GEARS, BE_MP_CARAVAN, BE_MP_TABLE, BE_MP_DOVE, BE_MP_RINGS, BE_MP_CROWN, BE_MP_THRONE, BE_MP_WHEAT, BE_MP_GOLD, BE_MP_MOONS, BE_MP_COUNT } be_memory_pic_t;
+void be_set_twists(be_game_t *g, int a, int b);      // for a new world, after be_set_difficulty; 0, 0 draws two of twelve
+const char *be_gift_name(int k);
+const char *be_gift_desc(int k);
+const char *be_flaw_name(int k);
+const char *be_flaw_desc(int k);
+const char *be_twist_name(int k);
+const char *be_twist_desc(int k);
+bool be_twist(const be_game_t *g, int k);            // does this world have it?
+bool be_undying(const be_game_t *g, int nation);
+int be_scar_at(const be_game_t *g, int x, int y);    // be_scar_kind_t on this map tile, or 0
+const char *be_vow_name(const be_game_t *g);         // the promise, ext7.vow = 0: none
+int be_vow_pct(const be_game_t *g, char *buf, size_t n);      // 0..100, and "3 of 5 cities"
+int be_vow_months(const be_game_t *g);               // that are left
+bool be_can_step_down(const be_game_t *g);
+bool be_act_step_down(be_game_t *g, const char **msg);
+int be_memory_pic(const be_game_t *g);
 
 // ---------- ages and endings (be_age.c) ----------
 const char *be_age_name(int era, int age);

@@ -538,6 +538,14 @@ static void choice_screen(const be_game_t *g, const mv_view_t *v)      // a deci
     }
 }
 
+// a short list leaves the right half free: one or two pictures
+static void beside(const be_game_t *g, const mv_view_t *v, int y, int a, int b)
+{
+    if (layout(v, 8, y, 474, 386, 1, 12, -1) > 1) return;
+    int h = b ? (474 - y - 10) / 2 : p_min(474 - y, 280);
+    st_art(412, y, 376, h, a, g->era);
+    if (b) st_art(412, y + h + 10, 376, h, b, g->era);
+}
 static void list_screen(st_ui_t *ui, const be_game_t *g, const mv_view_t *v)
 {
     int y = HEAD_H + 10;
@@ -545,9 +553,10 @@ static void list_screen(st_ui_t *ui, const be_game_t *g, const mv_view_t *v)
     if (v->chart) { chart_screen(g, v); return; }
     if (v->screen == MV_REALM && v->tab == 2) { rival_cards(g, v); return; }
     if (v->screen == MV_WAYS) { ways_screen(v); return; }
-    if (v->screen == MV_RIVAL || v->screen == MV_DEAL) { face_top(g, v, v->arg & 3, v->screen == MV_DEAL); rows(ui, v, 8, HEAD_H + 126, 386, 2, 12); return; }
+    if (v->screen == MV_RIVAL || v->screen == MV_DEAL || v->screen == MV_HOUSE) { face_top(g, v, v->screen == MV_HOUSE ? 0 : v->arg & 3, v->screen == MV_DEAL); rows(ui, v, 8, HEAD_H + 126, 386, 2, 12); if (v->screen == MV_HOUSE) beside(g, v, HEAD_H + 130, g->ext7.gift ? ST_PIC_THRONE : ST_PIC_CROWN, 0); return; }
     if (v->body[0]) y += BODY_H * st_text_wrap(14, y, 772, BODY_H, 0, &st_font_body, v->body, ST_BLACK, true) + 10;
     rows(ui, v, 8, y, 386, 2, 12);
+    if (v->screen == MV_THIS) beside(g, v, y + 2, st_art_twist(g->ext7.twist[0]), g->ext7.twist[1] ? st_art_twist(g->ext7.twist[1]) : 0);
 }
 
 static void popup(const char *text, const char *foot)

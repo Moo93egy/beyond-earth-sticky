@@ -509,12 +509,89 @@ int main(void)
         g.decision = BE_D_ECHO; g.d_a = 0; be_decision_text(&g, t, sizeof(t)); CHECK(strstr(t, g.cit[0].first) && strlen(t) < 200);
         CHECK(be_act_decide(&g, 0, &msg) && !(g.cit[0].flags & BE_CF_SECRET) && !g.ext.echo[0].kind);
     }
+    // the ruling house, twists, promises, tales that remember, the mountain
+    {
+        static be_game_t g;
+        const char *msg;
+        char t[260], q[96], b[64];
+        int tales = 0, longest = 0;
+        // every tale fits in every era, even with the longest names, and no sign is left in it
+        for (int era = 0; era < BE_ERA_COUNT; era++) for (int m = 0; m < BE_MEMORIES; m++) for (int o = 0; o < 2; o++) {
+            be_init_world(&g, 500 + m, m & 3, m % 5, era);
+            be_ext7_t *H = &g.ext7;
+            strcpy(g.nation[0].leader, "Rhiannona"); strcpy(g.nation[1].leader, "Rhiannona"); strcpy(g.cit[3].first, "Rhiannona"); strcpy(H->last, "Rhiannona"); strcpy(g.city[0].name, "Quelhavenburg");
+            H->deed[0] = (be_deed_t){ .kind = BE_DE_TOOK, .year = 2150, .b = 1 }; strcpy(H->deed[0].name, "Quelhavenburg");
+            H->mem = (uint8_t)m; H->who = 4; H->city = 0; H->with = 1; H->of = 1; g.nation[0].gold = 0; g.nation[0].food = 0;
+            g.decision = BE_D_MEMORY;
+            be_decision_text(&g, t, sizeof(t)); be_era_text(era, t, sizeof(t));
+            if ((int)strlen(t) > longest) longest = (int)strlen(t);
+            if (strlen(t) >= 200 || strlen(t) < 40) { printf("long %zu: %s\n", strlen(t), t); fails++; }
+            CHECK(!strpbrk(t, "@#&^~<*$"));
+            snprintf(t, sizeof(t), "%s", be_decision_option(&g, o)); be_era_text(era, t, sizeof(t));
+            if (strlen(t) < 3 || strlen(t) > 43) { printf("option %zu: %s\n", strlen(t), t); fails++; }
+            bool done = be_act_decide(&g, o, &msg);
+            CHECK(strlen(msg) < 48 && (done || be_act_decide(&g, !o, &msg)) && !g.decision && H->deed[0].told);
+            tales++;
+        }
+        // every twist in every kind of world: it does what it says
+        for (int k = 1; k < BE_TW_COUNT; k++) for (int s = 0; s < 6; s++) {
+            be_init_world(&g, 900 + s * 7 + k, s & 3, s % 5, s & 3);
+            be_set_twists(&g, k, k == BE_TW_COUNT - 1 ? 1 : k + 1);
+            CHECK(strlen(be_twist_name(k)) < 28 && strlen(be_twist_desc(k)) < 80);
+            for (int i = 0; i < 4 && g.decision != BE_D_TWISTS; i++) { g.decision = 0; be_step(&g); }
+            CHECK(g.decision == BE_D_TWISTS && !g.game_over);
+            be_decision_text(&g, t, sizeof(t)); CHECK(strlen(t) > 40 && strlen(t) < 200);
+            CHECK(be_act_decide(&g, s & 1, &msg)); be_step(&g);
+            for (int i = 0; i < 3 && g.decision != BE_D_THRONE; i++) { g.decision = 0; be_step(&g); }
+            CHECK(g.decision == BE_D_THRONE && g.d_a == 1 && be_decision_options(&g) == 3);
+            be_decision_text(&g, t, sizeof(t)); CHECK(strlen(t) < 200);
+            for (int o = 0; o < 3; o++) { be_decision_hint(&g, o, q, sizeof(q)); CHECK(strlen(q) > 20 && strlen(q) < 95); }
+            CHECK(be_act_decide(&g, s % 3, &msg) && g.ext7.gift && g.ext7.flaw && !g.ext7.crowning && strlen(msg) < 40);
+            if (k == BE_TW_UNDYING) CHECK(g.ext7.undying && g.nation[g.ext7.undying].leader_age > 200);
+            if (be_twist(&g, BE_TW_VOLCANO)) CHECK(g.ext7.vx && be_scar_at(&g, g.ext7.vx, g.ext7.vy) == BE_SC_VOLCANO);
+        }
+        // rulers grow old and die, heirs follow, promises are asked for, kept and broken, and the mountain wakes
+        int crowns = 0, kept = 0, broken = 0, memories = 0, bursts = 0, ruins = 0, outsiders = 0, down = 0, seen[BE_MEMORIES] = { 0 }, vows[16] = { 0 };
+        for (int s = 0; s < 40; s++) {
+            be_init_world(&g, 3000 + s, s & 3, s % 5, s & 3); be_set_difficulty(&g, s % 3);
+            be_set_twists(&g, s % 4 == 0 ? BE_TW_VOLCANO : 0, s % 4 == 0 ? BE_TW_ORE : 0);
+            srand(s);
+            for (int m = 0; m < 150 * 12 && !g.game_over; m++) {
+                if (g.ext.ended == 1) g.ext.ended = 2;
+                int d = g.decision, was = g.ext7.reigns, cities = be_nation_cities(&g, 0);
+                if (d) {
+                    int o = rand() % be_decision_options(&g);
+                    if (d == BE_D_VOW) for (int k = 0; k < 3; k++) { be_decision_hint(&g, k, q, sizeof(q)); CHECK(strlen(q) > 10 && strlen(q) < 80); }
+                    if (d == BE_D_MEMORY) { memories++; seen[g.ext7.mem]++; }
+                    if (d == BE_D_VOW_END) { kept += g.d_a; broken += !g.d_a; vows[g.d_b & 15] |= g.d_a ? 1 : 2; }
+                    if (d == BE_D_THRONE && g.d_a > 1) outsiders += o == 2 && g.ext7.heir[2].from;
+                    bool burst = d == BE_D_VOLCANO && g.d_b;
+                    be_decision_text(&g, t, sizeof(t)); CHECK(strlen(t) < 219);
+                    if (!be_act_decide(&g, o, &msg) && !be_act_decide(&g, 1, &msg) && !be_act_decide(&g, 0, &msg)) { printf("stuck: %d %d %s %s gold %ld\n", d, o, t, msg, (long)g.nation[0].gold); fails++; g.decision = 0; }
+                    bursts += burst; ruins += burst && be_nation_cities(&g, 0) < cities;
+                    if (d == BE_D_THRONE && was != g.ext7.reigns) { crowns++; CHECK(g.ext7.last[0] && g.nation[0].leader_age < 60); }
+                    if (d == BE_D_VOW) { int p = be_vow_pct(&g, b, sizeof(b)); CHECK(p < 100 && b[0] && be_vow_months(&g) > 100 && strlen(be_vow_name(&g)) < 34); }
+                }
+                if (m % 700 == 699 && be_can_step_down(&g) && !g.decision) { CHECK(be_act_step_down(&g, &msg) && g.decision == BE_D_THRONE); down++; }
+                be_step(&g);
+                for (int i = 0; i < BE_CITIZENS; i++) if (g.cit[i].used) CHECK(g.city[g.cit[i].city].used);
+                for (int i = 0; i < BE_FAMILIES; i++) if (g.fam[i].used) CHECK(g.city[g.fam[i].city].used);
+                for (int i = 0; i < BE_SCARS; i++) CHECK(g.ext7.scar[i].kind < BE_SC_COUNT && g.ext7.scar[i].x < BE_MAP_W && g.ext7.scar[i].y < BE_MAP_H);
+            }
+        }
+        int heard = 0, unheard = 0, kinds = 0;
+        for (int i = 0; i < BE_MEMORIES; i++) { heard += seen[i] > 0; if (!seen[i]) { printf(" untold:%d", i); unheard++; } }
+        for (int i = 0; i < 16; i++) kinds += vows[i] != 0;
+        printf("\nhouse: %d tales fit (longest %d); 40 worlds of 150 years: %d crowns (%d outsiders, %d stepped down), promises %d kept %d broken of %d kinds, %d memories (%d of %d told), %d bursts, %d ruins\n",
+               tales, longest, crowns, outsiders, down, kept, broken, kinds, memories, heard, BE_MEMORIES, bursts, ruins);
+        CHECK(crowns > 80 && kept > 40 && broken > 20 && kinds >= 11 && unheard < BE_MEMORIES / 8 && bursts > 3 && ruins > 0);
+    }
     // the last two chapters of the story
     for (int e = 0; e < BE_ERA_COUNT; e++) for (int f = 0; f < 32; f++) for (int c = 4; c < BE_CHAPTERS; c++) {
         const be_tale_ch_t *x = be_plot_end(e, c, f);
         CHECK(x && strlen(x->text) > 20 && strlen(x->text) < 120 && !strchr(x->text, '%') && strlen(x->opt[0]) < 34 && strlen(x->opt[1]) < 34);
     }
-    printf("questions asked:"); for (int i = 1; i < BE_D_COUNT; i++) { printf(" %d:%d", i, s_seen[i]); if (i != BE_D_TAX_REVOLT && i != BE_D_WORKS && i != BE_D_FREEDOM && i != BE_D_LEAGUE) CHECK(s_seen[i] > 0); }
+    printf("questions asked:"); for (int i = 1; i < BE_D_COUNT; i++) { printf(" %d:%d", i, s_seen[i]); if (i != BE_D_TAX_REVOLT && i != BE_D_WORKS && i != BE_D_FREEDOM && i != BE_D_LEAGUE && i != BE_D_TWISTS && i != BE_D_VOLCANO) CHECK(s_seen[i] > 0); }
     printf("\nages:"); for (int i = 1; i < BE_AGE_COUNT; i++) { printf(" %d", s_ages[i]); CHECK(s_ages[i] > 0); }
     printf("\nechoes:"); for (int i = 1; i < BE_E_COUNT; i++) printf(" %d", s_echo[i]);
     printf("\nendings:"); for (int i = 1; i < BE_END_COUNT; i++) printf(" %d", s_ends[i]);

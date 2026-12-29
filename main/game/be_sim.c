@@ -382,6 +382,7 @@ int be_military_strength(const be_game_t *g, int n)
     int s = g->nation[n].army;
     int pct = 100 + (ntech(g, n, BE_T_TACTICS) ? 25 : 0);
     if (n == BE_PLAYER) pct += title_skill(g, 2) / 2;
+    pct = pct * house_pct(g, n, BE_HP_ARMY) / 100;
     for (int i = 0; i < BE_CITIES; i++)
         if (g->city[i].used && g->city[i].owner == n) s += g->city[i].lvl[BE_B_BARRACKS] * 30;
     return s * pct / 100;
@@ -411,6 +412,7 @@ void be_city_flows(const be_game_t *g, int ci, int32_t *food, int32_t *gold, int
         if (nlaw(g, n, BE_L_RATIONING)) use = use * 3 / 4;
         if (g->ext4.age == BE_AGE_WINTER) f = f * 3 / 4;
         if (g->ext4.age == BE_AGE_SEAS) f = f * 9 / 10;
+        f = f * house_pct(g, n, BE_HP_FOOD) / 100;
         f -= use;
         gd = c->pop / 250 + c->lvl[BE_B_MARKET] * 6 * (ntech(g, n, BE_T_BANKING) ? 130 : 100) / 100
                                               * (nlaw(g, n, BE_L_FREE_TRADE) ? 125 : 100) / 100;
@@ -419,8 +421,10 @@ void be_city_flows(const be_game_t *g, int ci, int32_t *food, int32_t *gold, int
         if (nlaw(g, n, BE_L_HIGH_TAXES)) gd = gd * 140 / 100;
         if (be_has_wonder(g, n, BE_W_HARBOUR)) gd = gd * 120 / 100;
         if (n == BE_PLAYER && titled(g, 1, ci) >= 0) gd = gd * 110 / 100;
+        gd = gd * house_pct(g, n, BE_HP_GOLD) / 100;
         m = c->lvl[BE_B_MINE] * 8 * (ntech(g, n, BE_T_METALLURGY) ? 130 : 100) / 100 * op / 100
               * (ntech(g, n, BE_T_ROBOTICS) ? 130 : 100) / 100;
+        m = m * house_pct(g, n, BE_HP_METAL) / 100;
         s = c->pop / 800 + c->lvl[BE_B_LAB] * 5;
     } else {
         // colonies send research and (moon) metal home; their food is local
@@ -434,7 +438,7 @@ void be_city_flows(const be_game_t *g, int ci, int32_t *food, int32_t *gold, int
     if (be_has_wonder(g, n, BE_W_LIBRARY)) sp += 20;
     if (g->ext4.age == BE_AGE_GOLDEN) sp += 20;
     if (n == BE_PLAYER) sp += title_skill(g, 3) / 3;
-    s = s * sp / 100 * op / 100;
+    s = s * sp / 100 * op / 100 * house_pct(g, n, BE_HP_SCI) / 100;
     if (food) *food = f;
     if (gold) *gold = gd;
     if (sci) *sci = s;
@@ -573,15 +577,17 @@ static void earth_city_step(be_game_t *g, int ci)
     if (N->food <= 0) ht -= 15;
     if (g->ext4.age == BE_AGE_GOLDEN) ht += 10;
     if (n == BE_PLAYER) ht += N->prestige / 40;
+    ht += house_mood(g, n);
     int hl = 60 + (ntech(g, n, BE_T_MEDICINE) ? 12 : 0) + (nlaw(g, n, BE_L_HEALTHCARE) ? 10 : 0) - c->pop / 1000
              + c->lvl[BE_B_HOSPITAL] * 4 + (ntech(g, n, BE_T_GENETICS) ? 5 : 0)
-             - (g->ext4.age == BE_AGE_FEVER ? 14 : 0);
+             - (g->ext4.age == BE_AGE_FEVER ? 14 : 0) + house_health(g);
     c->happy = (uint8_t)clampi(c->happy + (ht > c->happy ? 1 : ht < c->happy ? -1 : 0) + rnd(g, 3) - 1, 0, 100);
     c->health = (uint8_t)clampi(c->health + (hl > c->health ? 1 : hl < c->health ? -1 : 0), 0, 100);
 
     if (N->food > 0) {
         int grow = (c->happy + c->health - 60);
         if (nlaw(g, n, BE_L_OPEN_BORDERS)) grow += 15;
+        if (be_twist(g, BE_TW_LONG)) grow -= 8;
         c->pop += c->pop * grow / 24000;
         if (grow > 0) g->born += (uint32_t)(c->pop * grow / 24000);
     } else {
@@ -787,7 +793,7 @@ void make_peace(be_game_t *g, int a, int b)
     rel_add(g, a, b, 25);
     rel_add(g, b, a, 25);
     be_log(g, BE_LOG_GOOD, "Peace: %s and %s", g->nation[a].name, g->nation[b].name);
-    if (a == BE_PLAYER || b == BE_PLAYER) { unlock(g, 10); g->ext.attacks = 0; }
+    if (a == BE_PLAYER || b == BE_PLAYER) { unlock(g, 10); g->ext.attacks = 0; deed(g, BE_DE_WAR, 0, a + b, NULL); }
 }
 
 void declare_war(be_game_t *g, int a, int b)
@@ -823,6 +829,7 @@ void capture_city(be_game_t *g, int ci, int to)
     c->unrest = 0;
     if (c->lvl[BE_B_BARRACKS]) c->lvl[BE_B_BARRACKS]--;
     if (from == BE_PLAYER) g->ext4.lost_to = (uint8_t)(to + 1);
+    if (from == BE_PLAYER || to == BE_PLAYER) deed(g, to == BE_PLAYER ? BE_DE_TOOK : BE_DE_LOST, ci, to == BE_PLAYER ? from : to, c->name);
     if (be_nation_cities(g, from) == 0) {
         g->nation[from].alive = 0;
         for (int k = 0; k < BE_NATIONS; k++) {
@@ -831,6 +838,7 @@ void capture_city(be_game_t *g, int ci, int to)
             g->nation[k].ally &= (uint8_t)~(1u << from);
         }
         g->nation[from].war = 0;
+        if (from) deed(g, BE_DE_FALL, 0, from, NULL);
         be_log(g, BE_LOG_WAR, "%s has fallen", g->nation[from].name);
         // colonies of a fallen nation pass to the conqueror
         for (int i = 0; i < BE_CITIES; i++)
@@ -937,9 +945,11 @@ static bool battle(be_game_t *g, int att, int def, int ci, int pct)
         be_log(g, BE_LOG_WAR, "%s takes %s from %s", A->name, c->name, D->name);
         A->prestige = (uint16_t)clampi(A->prestige + 15, 0, 60000);
         capture_city(g, ci, att);
+        house_burnt(g, ci);
         // a conqueror is often sated for a while
         A->war_months += 8;
         if (att == BE_PLAYER) echo_add(g, BE_E_REVOLT, ci, def, 2, 6);
+        else if (def != BE_PLAYER && be_city_wonder(g, ci) < 0 && rnd(g, 100) < 12) city_ruin(g, ci);      // they leave nothing standing
     } else if (luck) {
         be_log(g, BE_LOG_WAR, "Storms break the %s attack on %s", A->name, c->name);
     } else {
@@ -1441,7 +1451,7 @@ static bool echo_decide(be_game_t *g, int opt, const char **msg)
 }
 
 // a chapter's choice: what it gives and takes. False if we can't pay for it.
-static bool apply_fx(be_game_t *g, const be_tale_ch_t *ch, int opt, int city, const char **msg)
+bool apply_fx(be_game_t *g, const be_tale_ch_t *ch, int opt, int city, const char **msg)
 {
     const be_fx_t *f = &ch->fx[opt ? 1 : 0];
     be_nation_t *P = &g->nation[0];
@@ -1476,7 +1486,7 @@ void realm_mood(be_game_t *g, int d)
 
 const char *be_decision_text(const be_game_t *g, char *buf, size_t n)
 {
-    if (rival_text(g, buf, n) || age_text(g, buf, n) || peril_text(g, buf, n) || trip_text(g, buf, n)) return buf;
+    if (rival_text(g, buf, n) || age_text(g, buf, n) || peril_text(g, buf, n) || trip_text(g, buf, n) || house_text(g, buf, n)) return buf;
     switch (g->decision) {
     case BE_D_DROUGHT: snprintf(buf, n, "Drought grips %s. The granaries are empty and farmers beg for help.", g->city[g->d_a].name); break;
     case BE_D_REFUGEES: snprintf(buf, n, "Refugees from %s arrive at %s asking for shelter.", g->nation[g->d_a].name, g->city[g->d_b].name); break;
@@ -1563,6 +1573,7 @@ const char *be_decision_option(const be_game_t *g, int opt)
     if (is_age_decision(g->decision)) return age_option(g, opt);
     if (is_peril_decision(g->decision)) return peril_option(g, opt);
     if (is_trip_decision(g->decision)) return trip_option(g, opt);
+    if (is_house_decision(g->decision)) return house_option(g, opt);
     if (g->decision == BE_D_ERA_RAID) return be_raid_option(g->era, opt);
     if (g->decision == BE_D_PLOT) return g->d_a < 4 ? be_plot_option(g->era, g->d_a, g->plot_flags, opt) : be_plot_end(g->era, g->d_a, g->plot_flags)->opt[opt ? 1 : 0];
     if (g->decision == BE_D_ECHO) return echo_option(g, opt);
@@ -1590,6 +1601,13 @@ bool be_act_decide(be_game_t *g, int opt, const char **msg)
         int k = trip_answer(g, opt, msg);
         if (k == 1) g->decision = BE_D_NONE;
         return k > 0;
+    }
+    if (is_house_decision(g->decision)) {
+        bool first = g->decision == BE_D_TWISTS && g->ext7.crowning == 1;     // the world, and right after it: who are you?
+        if (!house_answer(g, opt, msg)) return false;
+        g->decision = first ? BE_D_THRONE : BE_D_NONE;
+        if (first) { g->d_a = 1; *msg = ""; }
+        return true;
     }
     if (is_rival_decision(g->decision) || is_age_decision(g->decision) || is_peril_decision(g->decision)) {
         if (!(is_rival_decision(g->decision) ? rival_decide : is_age_decision(g->decision) ? age_decide : peril_decide)(g, opt, msg)) return false;
@@ -1700,7 +1718,7 @@ bool be_act_decide(be_game_t *g, int opt, const char **msg)
             echo_add(g, BE_E_WEDDING, a, b, 8, 15);
         } else {
             c->happy = (uint8_t)clampi(c->happy - 8, 0, 100);
-            be_log(g, BE_LOG_BAD, "Brawls between the %s and %s families shake %s", g->fam[a].name, g->fam[b].name, c->name);
+            be_log(g, BE_LOG_BAD, "The %s and %s families brawl in %s", g->fam[a].name, g->fam[b].name, c->name);
             echo_add(g, BE_E_FEUD, a, b, 2, 5);
         }
         break;
@@ -1970,11 +1988,12 @@ bool be_act_decide(be_game_t *g, int opt, const char **msg)
 /* ------------------------------------------------------------------ */
 /* space                                                               */
 /* ------------------------------------------------------------------ */
-bool be_mars_window(const be_game_t *g) { return (g->months % 26) < 3; }
+static int mars_every(const be_game_t *g) { return be_twist(g, BE_TW_MOONS) ? 13 : 26; }
+bool be_mars_window(const be_game_t *g) { return (int)(g->months % (uint32_t)mars_every(g)) < 3; }
 int be_months_to_mars_window(const be_game_t *g)
 {
-    int m = (int)(g->months % 26);
-    return m < 3 ? 0 : 26 - m;
+    int m = (int)(g->months % (uint32_t)mars_every(g));
+    return m < 3 ? 0 : mars_every(g) - m;
 }
 
 static int mission_fuel(const be_game_t *g, int kind)
@@ -2170,6 +2189,7 @@ static void work_done(be_game_t *g, int n)
     be_log(g, n == BE_PLAYER ? BE_LOG_GOOD : BE_LOG_INFO, "%s completes the %s", g->city[ci].name, be_wonder_name(g->era, w));
     if (n == BE_PLAYER) {
         g->celebrate = 3;
+        deed(g, BE_DE_BUILT, w, 0, NULL);
         unlock(g, 25);
     }
     for (int k = 0; k < BE_NATIONS; k++) {          // the others came too late
@@ -2219,7 +2239,8 @@ static void works_step(be_game_t *g)
         }
         if (N->gold < cg || N->metal < cm) continue;
         N->gold -= cg; N->metal -= cm;
-        if (++X->work_done[n] >= BE_WORK_MONTHS) work_done(g, n);
+        X->work_done[n] = (uint8_t)(X->work_done[n] + 1 + (n == BE_PLAYER && house_builds(g)));
+        if (X->work_done[n] >= BE_WORK_MONTHS) work_done(g, n);
     }
     int o = be_wonder_owner(g, BE_W_ASSEMBLY);
     if (g->month == 0 && o >= 0)
@@ -2373,7 +2394,7 @@ static void leaders_step(be_game_t *g)
 {
     for (int n = 1; n < BE_NATIONS; n++) {
         be_nation_t *N = &g->nation[n];
-        if (!N->alive) continue;
+        if (!N->alive || be_undying(g, n)) continue;
         N->leader_age++;
         if (N->leader_age > 62 && chance(g, (N->leader_age - 60) * 40)) {
             char old[10];
@@ -2407,6 +2428,7 @@ void be_step(be_game_t *g)
         for (int k = 0; k < BE_NATIONS; k++)
             if ((N->pact >> k) & 1) {
                 int earn = (nlaw(g, n, BE_L_FREE_TRADE) ? 14 : 7) * (g->ext4.age == BE_AGE_TRADE ? 2 : 1);
+                if (be_twist(g, BE_TW_ROADS)) earn = earn * 3 / 2;
                 N->gold += earn;
                 if (n == BE_PLAYER) g->ext4.trade += (uint32_t)earn;
             }
@@ -2497,6 +2519,7 @@ void be_step(be_game_t *g)
     random_event(g);
     story_step(g);
     tale_step(g);
+    house_step(g);
     conquest_step(g);
     ends_step(g);
     if (g->month == 0) { leaders_step(g); history_step(g); }
@@ -2621,7 +2644,7 @@ size_t be_save(const be_game_t *g, uint8_t *buf, size_t cap)
     return sizeof(*g);
 }
 
-// Older saves have the same fields up to a later block, then the checksum. v4 ends before ext, v5 before ext2, v6 before ext3, v7 before ext4, v8 before ext5, v9 before ext6.
+// Older saves have the same fields up to a later block, then the checksum. v4 ends before ext, v5 before ext2, v6 before ext3, v7 before ext4, v8 before ext5, v9 before ext6, v10 before ext7.
 #define V4_SIZE (offsetof(be_game_t, ext) + sizeof(uint32_t))
 #define V5_SIZE (offsetof(be_game_t, ext2) + sizeof(uint32_t))
 _Static_assert(offsetof(be_game_t, ext) % 4 == 0 && offsetof(be_game_t, ext2) % 4 == 0, "old checksums sit at 4-byte offsets");
@@ -2634,7 +2657,9 @@ _Static_assert(offsetof(be_game_t, ext3) == offsetof(be_game_t, ext2) + sizeof(b
 _Static_assert(V8_SIZE == 11020, "v8 saves were 11020 bytes: ext5 sits where their checksum was");
 #define V9_SIZE (offsetof(be_game_t, ext6) + sizeof(uint32_t))
 _Static_assert(V9_SIZE == 11148, "v9 saves were 11148 bytes: ext6 sits where their checksum was");
-_Static_assert(offsetof(be_game_t, checksum) == offsetof(be_game_t, ext6) + sizeof(be_ext6_t), "the checksum follows ext6");
+#define V10_SIZE (offsetof(be_game_t, ext7) + sizeof(uint32_t))
+_Static_assert(V10_SIZE == 11236, "v10 saves were 11236 bytes: ext7 sits where their checksum was");
+_Static_assert(offsetof(be_game_t, checksum) == offsetof(be_game_t, ext7) + sizeof(be_ext7_t), "the checksum follows ext7");
 
 // checks a save of n bytes whose checksum is its last 4 bytes, computed with those bytes zeroed
 static bool sum_ok(const uint8_t *buf, size_t n)
@@ -2657,6 +2682,7 @@ bool be_load(be_game_t *g, const uint8_t *buf, size_t n)
     if (magic != BE_MAGIC || size != n) return false;
     size_t keep;
     if (version == BE_SAVE_VERSION && n == sizeof(*g)) keep = sizeof(*g);
+    else if (version == 10 && n == V10_SIZE) keep = offsetof(be_game_t, ext7);
     else if (version == 9 && n == V9_SIZE) keep = offsetof(be_game_t, ext6);
     else if (version == 8 && n == V8_SIZE) keep = offsetof(be_game_t, ext5);
     else if (version == 7 && n == V7_SIZE) keep = offsetof(be_game_t, ext4);
@@ -3087,6 +3113,12 @@ const char *be_advice(const be_game_t *g, bool *urgent)
     for (int k = 0; k < BE_PLACES; k++) if (g->ext6.place[k].kind) return "A strange place waits: send somebody";
     const char *why;
     for (int k = 0; k < 3; k++) if (be_far_can(g, k, &why)) return "Our colonies can go further out";
+    if (g->ext7.vow) {
+        static char vow[64];
+        int years = (be_vow_months(g) + 11) / 12;
+        snprintf(vow, sizeof(vow), years == 1 ? "Your promise: %d%%, one more year" : "Your promise: %d%%, %d years left", be_vow_pct(g, NULL, 0), years);
+        return vow;
+    }
     return "Your cities grow by themselves";
 }
 

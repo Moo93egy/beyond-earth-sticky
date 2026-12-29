@@ -66,7 +66,7 @@ It needs a C compiler; the pictures end up in the directory given.
 | `tests/test_loop.c` | the main loop with a simulated finger and panel |
 | `main/st_board.cpp`, `main.c` | panel, touch, keys, buzzer, battery, sleep, storage |
 
-The save format is version 10. The loader also accepts versions 4 to 9; the tests open 48 older worlds: 24 of version 4 and
-8 each of version 7 (0.1.3), 8 (0.2.1) and 9 (0.3.0).
+The save format is version 11. The loader also accepts versions 4 to 10; the tests open 56 older worlds: 24 of version 4 and
+8 each of version 7 (0.1.3), 8 (0.2.1), 9 (0.3.0) and 10 (0.4.0).
 
 MIT licence; parts of others are listed in `THIRD_PARTY_NOTICES.md`.

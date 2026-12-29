@@ -333,7 +333,7 @@ void rise_again(be_game_t *g, int n, int ci)  // a fallen nation gets a city bac
     N->war_months = 0;
     N->army = 300; N->gold = 400; N->food = 400; N->metal = 200;
     for (int k = 0; k < BE_NATIONS; k++) N->rel[k] = g->nation[k].rel[n] = 0;
-    new_ruler(g, n);
+    if (!be_undying(g, n)) new_ruler(g, n);
     add_mood(&g->city[ci], 40);
     be_log(g, BE_LOG_WAR, "%s rises again in %s", N->name, g->city[ci].name);
 }
