@@ -9,7 +9,7 @@
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-static int stage_year[6], s_seen[BE_D_COUNT], s_ages[BE_AGE_COUNT], s_echo[BE_E_COUNT], s_ends[BE_END_COUNT], s_towns;
+static int stage_year[6], s_seen[BE_D_COUNT], s_ages[BE_AGE_COUNT], s_echo[BE_E_COUNT], s_ends[BE_END_COUNT], s_towns, s_trips[BE_TR_COUNT];
 static void play(be_game_t *g, uint32_t seed, int years, int strategy)
 {
     memset(stage_year, 0, sizeof(stage_year));
@@ -24,8 +24,15 @@ static void play(be_game_t *g, uint32_t seed, int years, int strategy)
             s_seen[d]++;
             if (d == BE_D_AGE) s_ages[g->d_a]++;
             if (d == BE_D_ECHO) s_echo[g->ext.echo[g->d_a].kind]++;
-            if (!be_act_decide(g, o, &msg)) CHECK(be_act_decide(g, !o, &msg));
-            CHECK(g->decision == BE_D_NONE);
+            if (d == BE_D_TRIP && !g->ext6.said) s_trips[g->ext6.trip]++;
+            if (be_decision_options(g) == 3) o = rand() % 3;
+            if (!be_act_decide(g, o, &msg)) CHECK(be_act_decide(g, be_decision_options(g) == 3 ? 1 : !o, &msg));
+            for (int k = 0; g->decision == BE_D_TRIP; k++) {     // a journey goes on picture by picture
+                be_decision_text(g, t, sizeof(t));
+                CHECK(k < 6 && strlen(t) > 20 && strlen(t) < 215);
+                CHECK(be_act_decide(g, rand() % be_decision_options(g), &msg));
+            }
+            CHECK(g->decision == BE_D_NONE && strlen(msg) < 48);
         }
         if (strategy) {
             // the v0.3 player: answer events, press the space button, help people, tweak focus now and then
@@ -41,6 +48,12 @@ static void play(be_game_t *g, uint32_t seed, int years, int strategy)
             if (rand() % 60 == 0) be_act_care(g, rand() % BE_CITIZENS, 4, &msg);
             if (rand() % 25 == 0) be_act_deal(g, 1 + rand() % 3, rand() % BE_X_WAR, &msg);
             if (rand() % 200 == 0) be_act_deal(g, 1 + rand() % 3, BE_X_WAR + rand() % (BE_X_DEALS - BE_X_WAR), &msg);
+            if (rand() % 12 == 0) {                              // journeys: a place on the map, or a far one
+                int target = rand() % 7, kind = target >= BE_FAR ? be_far_kind(target - BE_FAR) : target < BE_PLACES ? g->ext6.place[target].kind : 0;
+                int16_t p[3];
+                int n = kind ? be_trip_people(g, kind, p, 3) : 0;
+                if (n) be_act_trip(g, target, p[rand() % n], &msg);
+            }
             if (g->ext4.ship < BE_SHIP_PARTS) be_act_ship(g, &msg);
             if (rand() % 60 == 0) be_act_diplo(g, 1 + rand() % 3, strategy == 2 || rand() % 2 ? 0 : (rand() % 2 ? 3 : 4), &msg);
             if (strategy == 1 && rand() % 20 == 0) be_act_attack(g, rand() % BE_CITIES, &msg);
@@ -442,6 +455,60 @@ int main(void)
         int32_t gov, thief; g.nation[0].gold = 9000; be_realm_costs(&g, &gov, &thief); CHECK(gov > 0 && thief > 200);
         g.ext5.diff = 0; be_realm_costs(&g, &gov, &thief); CHECK(!gov && !thief);
     }
+    // journeys: every picture in every era fits, every answer works, whoever goes
+    {
+        const char *msg;
+        char t[260], q[96];
+        int pics = 0, died = 0, home = 0, good = 0;
+        for (int era = 0; era < BE_ERA_COUNT; era++) for (int kind = 1; kind < BE_TR_COUNT; kind++) for (int s = 0; s < 40; s++) {
+            be_init_world(&g, 3000u + (uint32_t)(s * 97 + kind), era, s % 4, 0); be_set_difficulty(&g, s % 3);
+            int16_t p[3];
+            int n = be_trip_people(&g, kind, p, 3);
+            CHECK(n >= 2 && p[0] != p[1]);
+            strcpy(g.cit[p[0]].first, "Rhiannona"); strcpy(g.city[0].name, "Quelhavenburg");
+            g.mis[0].used = 1; g.mis[0].kind = kind == BE_TR_MARS ? BE_M_MARS_CREW : BE_M_MOON_CREW; g.mis[0].crew = 10; g.mis[0].eta = 2; g.mis[0].cargo = 60;
+            g.ext6.trip = (uint8_t)kind; g.ext6.who = (uint8_t)(p[0] + 1); g.ext6.due = 0; g.ext6.place[0].kind = 1;
+            g.nation[0].gold = 0; g.ext6.load = (uint8_t)(s % 4);
+            for (int i = 0; i < 4 && g.decision != BE_D_TRIP; i++) { g.decision = 0; be_step(&g); }
+            CHECK(g.decision == BE_D_TRIP);
+            uint32_t was = g.cit[p[0]].skill;
+            int steps = 0;
+            while (g.decision == BE_D_TRIP) {
+                be_decision_text(&g, t, sizeof(t)); be_era_text(era, t, sizeof(t));
+                if (strlen(t) >= 219) { printf("long %zu: %s\n", strlen(t), t); fails++; }
+                CHECK(!strchr(t, '@') && !strchr(t, '#') && be_trip_pic(&g) > 0 && be_trip_pic(&g) < BE_TP_COUNT);
+                int no = be_decision_options(&g);
+                for (int o = 0; o < no; o++) {
+                    snprintf(t, sizeof(t), "%s", be_decision_option(&g, o)); be_era_text(era, t, sizeof(t)); CHECK(strlen(t) > 3 && strlen(t) < 40);
+                    be_decision_hint(&g, o, q, sizeof(q)); CHECK(no == 2 || strlen(q) > 5);
+                }
+                steps++; pics++;
+                CHECK(steps <= 5 && be_act_decide(&g, (s + steps) % no, &msg));
+            }
+            CHECK(!g.ext6.trip && strlen(msg) < 48);
+            if (!g.cit[p[0]].used) died++; else { home++; good += g.cit[p[0]].skill > was && (g.cit[p[0]].flags & BE_CF_EXPLORER); }
+        }
+        printf("journeys: %d pictures, %d came home, %d did not\n", pics, home, died);
+        CHECK(died > 10 && died < home / 4 && good > home * 9 / 10);
+        // from the map: a place is found, somebody goes, and the sign is gone; the far places need a colony
+        be_init_world(&g, 77, 0, 0, 0);
+        for (int i = 0; i < 40 && !g.ext6.place[0].kind && !g.ext6.place[1].kind && !g.ext6.place[2].kind; i++) { g.decision = 0; be_step(&g); }
+        CHECK(g.decision == BE_D_PLACE);
+        int s = g.d_a; const be_place_t *pl = &g.ext6.place[s];
+        CHECK(be_terrain(&g, pl->x, pl->y) >= BE_TER_PLAIN && g.city[pl->city].owner == 0);
+        CHECK(be_act_decide(&g, 1, &msg) && !g.decision && pl->kind && !g.ext6.trip);
+        int16_t p[3]; CHECK(be_trip_people(&g, pl->kind, p, 3) == 3);
+        g.nation[0].gold = 0; CHECK(!be_act_trip(&g, s, p[0], &msg)); g.nation[0].gold = 100;
+        CHECK(be_act_trip(&g, s, p[0], &msg) && g.nation[0].gold == 70 && be_traveller(&g) == p[0] && !be_act_trip(&g, s, p[1], &msg));
+        CHECK(!be_act_trip(&g, BE_FAR, p[1], &msg));
+        g.ext6.trip = 0; CHECK(!be_far_can(&g, 0, &msg) && !be_far_can(&g, 2, &msg));
+        g.moon_city = 1; g.rockets = 1; g.nation[0].gold = g.nation[0].fuel = 500; CHECK(be_far_can(&g, 0, &msg) && !be_far_can(&g, 1, &msg));
+        CHECK(be_act_trip(&g, BE_FAR, p[0], &msg) && !g.rockets && g.ext6.trip == BE_TR_ROCKS);
+        // a secret comes back years later
+        be_init_world(&g, 78, 0, 0, 0); g.cit[0].city = 0; g.city[0].owner = 0; g.cit[0].flags |= BE_CF_SECRET; g.ext.echo[0].kind = BE_E_SECRET; g.ext.echo[0].a = 0; g.ext.echo[0].due = 0;
+        g.decision = BE_D_ECHO; g.d_a = 0; be_decision_text(&g, t, sizeof(t)); CHECK(strstr(t, g.cit[0].first) && strlen(t) < 200);
+        CHECK(be_act_decide(&g, 0, &msg) && !(g.cit[0].flags & BE_CF_SECRET) && !g.ext.echo[0].kind);
+    }
     // the last two chapters of the story
     for (int e = 0; e < BE_ERA_COUNT; e++) for (int f = 0; f < 32; f++) for (int c = 4; c < BE_CHAPTERS; c++) {
         const be_tale_ch_t *x = be_plot_end(e, c, f);
@@ -451,6 +518,7 @@ int main(void)
     printf("\nages:"); for (int i = 1; i < BE_AGE_COUNT; i++) { printf(" %d", s_ages[i]); CHECK(s_ages[i] > 0); }
     printf("\nechoes:"); for (int i = 1; i < BE_E_COUNT; i++) printf(" %d", s_echo[i]);
     printf("\nendings:"); for (int i = 1; i < BE_END_COUNT; i++) printf(" %d", s_ends[i]);
+    printf("\njourneys begun:"); for (int i = 1; i < BE_TR_COUNT; i++) { printf(" %d", s_trips[i]); CHECK(s_trips[i] > 0); }
     printf(fails ? "\n%d FAILURES\n" : "\nsim tests passed\n", fails);
     return fails ? 1 : 0;
 }

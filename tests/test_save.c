@@ -27,11 +27,14 @@ int main(int argc, char **argv)
         else CHECK(!memcmp(&g.nation, &old->nation, (size_t)((const uint8_t *)&old->ext2 - (const uint8_t *)&old->nation)) && !memcmp(&g.ext3, &old->ext3, sizeof(g.ext3)));
         // what is new starts from nothing, and the next age and tale lie ahead
         CHECK(g.version == BE_SAVE_VERSION && g.size == sizeof(g));
-        for (size_t i = 0; i < sizeof(g.ext5); i++) CHECK(!((const uint8_t *)&g.ext5)[i]);       // an old world stays calm
+        for (size_t i = 0; i < sizeof(g.ext6); i++) CHECK(!((const uint8_t *)&g.ext6)[i]);
+        if (old->version >= 9) CHECK(!memcmp(&g.ext5, &old->ext5, sizeof(g.ext5)));
+        else for (size_t i = 0; i < sizeof(g.ext5); i++) CHECK(!((const uint8_t *)&g.ext5)[i]);       // an old world stays calm
         if (old->version >= 8) CHECK(!memcmp(&g.ext4, &old->ext4, sizeof(g.ext4)));
         else CHECK(!g.ext4.age && !g.ext4.vassal && !g.ext4.debt[1] && !g.ext4.sea && g.ext4.age_due >= g.months + 24);
         if (old->version < 8) for (int a = 0; a < BE_TALES_PER_WORLD; a++) for (int b = 0; b < a; b++) CHECK(g.ext4.tales[a] < BE_TALES && g.ext4.tales[a] != g.ext4.tales[b]);
         if (old->version >= 6 && old->version < 8) CHECK(g.ext4.tales[0] == (old->ext2.tale_order & 3) && g.ext2.tale_n == old->ext2.tale_n);
+        bool calm = old->version < 9;
         waiting += g.decision != 0;
         buf[n / 2] ^= 1; CHECK(!be_load(&h, buf, n)); buf[n / 2] ^= 1;    // one bad bit
         CHECK(!be_load(&h, buf, n - 1) && !be_load(&h, buf, 40));
@@ -49,11 +52,11 @@ int main(int argc, char **argv)
             }
         }
         CHECK(g.ext3.hist_n > 0 || g.game_over);
-        CHECK(!g.ext5.crisis_n && !g.ext5.aim[1] && !g.ext5.league);
+        if (calm) CHECK(!g.ext5.crisis_n && !g.ext5.aim[1] && !g.ext5.league);
     }
     fclose(f);
     }
-    CHECK(worlds == 40 && waiting > 0);
+    CHECK(worlds == 48 && waiting > 0);
     printf(fails ? "%d FAILURES\n" : "save tests passed (%d older worlds opened, %d waited for an answer)\n", fails ? fails : worlds, waiting);
     return fails != 0;
 }

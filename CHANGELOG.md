@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 (test version)
+
+Journeys. They come to every world, older ones too.
+
+- Strange places appear on the map: ruins, a wreck, a light. Send one of your people. Four pictures follow, each with two
+  or three answers, and every answer shows its chance. It depends on who went: trade, skill and character.
+- They bring home metal, science, fame and secrets, which come back years later. They can also get scars, or die.
+- Flights with a crew are journeys: choose what the rocket takes along, get through trouble on the way, and land it.
+- Far journeys, only from a colony: the asteroid field, the ice moon and the silent ship, with other names in other eras.
+- 37 scenes, 18 ways to come home and 12 new pictures.
+
 ## 0.3.0 (test version)
 
 A world that fights back. Older worlds load and stay Calm, as they were; choose the danger when you begin a new one.

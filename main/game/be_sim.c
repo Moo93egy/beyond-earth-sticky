@@ -123,6 +123,7 @@ const char *be_trait_name(const be_citizen_t *c, int idx)
 const char *be_activity(const be_game_t *g, int i)
 {
     const be_citizen_t *c = &g->cit[i];
+    if (i == be_traveller(g)) return "Away on a journey";
     if (c->health < 30) return "Unwell, resting";
     if (c->food < 25) return "Hungry";
     if (c->mood < 25) return "Unhappy";
@@ -440,7 +441,7 @@ void be_city_flows(const be_game_t *g, int ci, int32_t *food, int32_t *gold, int
     if (metal) *metal = m;
 }
 
-static void kill_citizen(be_game_t *g, int i, const char *why)
+void kill_citizen(be_game_t *g, int i, const char *why)
 {
     be_citizen_t *c = &g->cit[i];
     if (!c->used) return;
@@ -1207,6 +1208,7 @@ static bool echo_valid(const be_game_t *g, const be_echo_t *e)
         return g->fam[e->a].used && g->fam[e->b].used && g->city[g->fam[e->a].city].owner == BE_PLAYER;
     case BE_E_REVOLT: return g->city[e->a].used && g->city[e->a].owner == BE_PLAYER && be_nation_cities(g, BE_PLAYER) > 1;
     case BE_E_HELPED: case BE_E_REFUSED: case BE_E_REBELS: return e->a < BE_NATIONS && e->a != BE_PLAYER && g->nation[e->a].alive && !at_war(g, 0, e->a);
+    case BE_E_SECRET: return g->cit[e->a % BE_CITIZENS].used && (g->cit[e->a % BE_CITIZENS].flags & BE_CF_SECRET) && g->city[g->cit[e->a % BE_CITIZENS].city].owner == BE_PLAYER;
     case BE_E_SCHOOL: return g->city[e->a].used && g->city[e->a].owner == BE_PLAYER;
     case BE_E_INVENTOR: return g->fam[e->a].used && e->b < BE_NATIONS && g->nation[e->b].alive;
     default: return false;
@@ -1266,6 +1268,8 @@ static void echo_text(const be_game_t *g, char *buf, size_t n)
         snprintf(buf, n, "In %d you sent the envoys of the %s away. Now they want to know if you have changed.", y, g->nation[e->a].name); break;
     case BE_E_SCHOOL:
         snprintf(buf, n, "The first pupils of the school you built in %d are grown up. Half of %s can read now.", y, g->city[e->a].name); break;
+    case BE_E_SECRET:
+        snprintf(buf, n, "%s has not slept well since the journey of %d. \"I saw something there,\" they say. \"I must tell it, or forget it.\"", g->cit[e->a % BE_CITIZENS].first, y); break;
     case BE_E_REBELS:
         snprintf(buf, n, "The %s has not forgotten the city that joined us in %d. It wants gold, or the city back.", g->nation[e->a].name, y); break;
     default: snprintf(buf, n, "An old story returns."); break;
@@ -1291,6 +1295,7 @@ static const char *echo_option(const be_game_t *g, int opt)
         { "Send gold now (-80 gold)", "We have not" },
         { "Open a library (-60 gold)", "Put them to work" },
         { "Pay for the city (-150 gold)", "Refuse" },
+        { "Tell it to the whole land", "Help them forget" },
     };
     int k = cur_echo(g)->kind;
     return o[k < BE_E_COUNT ? k : 0][opt ? 1 : 0];
@@ -1421,6 +1426,14 @@ static bool echo_decide(be_game_t *g, int opt, const char **msg)
         if (opt == 0) { if (!pay(g, 150, msg)) return false; rel_add(g, e->a, 0, 35); *msg = "The matter is closed"; }
         else { rel_add(g, e->a, 0, -25); if (rnd(g, 2)) declare_war(g, e->a, 0); *msg = "They reach for their swords"; }
         break;
+    case BE_E_SECRET: {
+        be_citizen_t *c = &g->cit[e->a % BE_CITIZENS];
+        c->flags &= (uint8_t)~BE_CF_SECRET;
+        if (opt) { c->mood = (uint8_t)clampi(c->mood + 30, 0, 100); c->skill = (uint8_t)clampi(c->skill + 10, 0, 100); *msg = "They sleep until noon"; }
+        else if (rnd(g, 100) < 65) { P->science += 350; add_prestige(g, 0, 20); *msg = "Scholars write it down: +350 science"; }
+        else { realm_mood(g, -5); add_prestige(g, 0, 20); *msg = "Now nobody sleeps well"; }
+        break;
+    }
     default: break;
     }
     e->kind = 0;
@@ -1463,7 +1476,7 @@ void realm_mood(be_game_t *g, int d)
 
 const char *be_decision_text(const be_game_t *g, char *buf, size_t n)
 {
-    if (rival_text(g, buf, n) || age_text(g, buf, n) || peril_text(g, buf, n)) return buf;
+    if (rival_text(g, buf, n) || age_text(g, buf, n) || peril_text(g, buf, n) || trip_text(g, buf, n)) return buf;
     switch (g->decision) {
     case BE_D_DROUGHT: snprintf(buf, n, "Drought grips %s. The granaries are empty and farmers beg for help.", g->city[g->d_a].name); break;
     case BE_D_REFUGEES: snprintf(buf, n, "Refugees from %s arrive at %s asking for shelter.", g->nation[g->d_a].name, g->city[g->d_b].name); break;
@@ -1549,6 +1562,7 @@ const char *be_decision_option(const be_game_t *g, int opt)
     if (is_rival_decision(g->decision)) return rival_option(g, opt);
     if (is_age_decision(g->decision)) return age_option(g, opt);
     if (is_peril_decision(g->decision)) return peril_option(g, opt);
+    if (is_trip_decision(g->decision)) return trip_option(g, opt);
     if (g->decision == BE_D_ERA_RAID) return be_raid_option(g->era, opt);
     if (g->decision == BE_D_PLOT) return g->d_a < 4 ? be_plot_option(g->era, g->d_a, g->plot_flags, opt) : be_plot_end(g->era, g->d_a, g->plot_flags)->opt[opt ? 1 : 0];
     if (g->decision == BE_D_ECHO) return echo_option(g, opt);
@@ -1571,6 +1585,11 @@ bool be_act_decide(be_game_t *g, int opt, const char **msg)
         if (!tale_decide(g, opt, msg)) return false;
         g->decision = BE_D_NONE;
         return true;
+    }
+    if (is_trip_decision(g->decision)) {
+        int k = trip_answer(g, opt, msg);
+        if (k == 1) g->decision = BE_D_NONE;
+        return k > 0;
     }
     if (is_rival_decision(g->decision) || is_age_decision(g->decision) || is_peril_decision(g->decision)) {
         if (!(is_rival_decision(g->decision) ? rival_decide : is_age_decision(g->decision) ? age_decide : peril_decide)(g, opt, msg)) return false;
@@ -2077,16 +2096,17 @@ static void mission_arrive(be_game_t *g, be_mission_t *m)
     }
 }
 
+static int next_mission(const be_game_t *g);
 static void space_step(be_game_t *g)
 {
     if (g->rocket_build) {
         g->rocket_build--;
-        if (!g->rocket_build) { g->rockets++; be_log(g, BE_LOG_SPACE, "A new rocket stands on the pad"); }
+        if (!g->rocket_build) { g->rockets++; be_log(g, BE_LOG_SPACE, "A new rocket stands on the pad"); int k = next_mission(g); trip_rocket_ready(g, k == BE_M_MOON_CREW || k == BE_M_MARS_CREW, k == BE_M_MARS_CREW ? !g->mars_city : !g->moon_city); }
     }
     for (int i = 0; i < BE_MISSIONS; i++) {
         be_mission_t *m = &g->mis[i];
         if (!m->used) continue;
-        if (m->eta) m->eta--;
+        if (m->eta > 1 || !trip_holds(g, i)) { if (m->eta) m->eta--; }
         if (!m->eta) { mission_arrive(g, m); m->used = 0; }
     }
     if (g->months % 26 == 0 && be_has_tech(g, BE_T_MARS_HABITAT))
@@ -2473,6 +2493,7 @@ void be_step(be_game_t *g)
     ages_step(g);
     rivals_step(g);
     peril_step(g);
+    trip_step(g);
     random_event(g);
     story_step(g);
     tale_step(g);
@@ -2600,7 +2621,7 @@ size_t be_save(const be_game_t *g, uint8_t *buf, size_t cap)
     return sizeof(*g);
 }
 
-// Older saves have the same fields up to a later block, then the checksum. v4 ends before ext, v5 before ext2, v6 before ext3, v7 before ext4, v8 before ext5.
+// Older saves have the same fields up to a later block, then the checksum. v4 ends before ext, v5 before ext2, v6 before ext3, v7 before ext4, v8 before ext5, v9 before ext6.
 #define V4_SIZE (offsetof(be_game_t, ext) + sizeof(uint32_t))
 #define V5_SIZE (offsetof(be_game_t, ext2) + sizeof(uint32_t))
 _Static_assert(offsetof(be_game_t, ext) % 4 == 0 && offsetof(be_game_t, ext2) % 4 == 0, "old checksums sit at 4-byte offsets");
@@ -2611,7 +2632,9 @@ _Static_assert(V7_SIZE == 10924, "v7 saves were 10924 bytes: ext4 sits where the
 _Static_assert(offsetof(be_game_t, ext3) == offsetof(be_game_t, ext2) + sizeof(be_ext2_t), "a v6 checksum sat right after ext2");
 #define V8_SIZE (offsetof(be_game_t, ext5) + sizeof(uint32_t))
 _Static_assert(V8_SIZE == 11020, "v8 saves were 11020 bytes: ext5 sits where their checksum was");
-_Static_assert(offsetof(be_game_t, checksum) == offsetof(be_game_t, ext5) + sizeof(be_ext5_t), "the checksum follows ext5");
+#define V9_SIZE (offsetof(be_game_t, ext6) + sizeof(uint32_t))
+_Static_assert(V9_SIZE == 11148, "v9 saves were 11148 bytes: ext6 sits where their checksum was");
+_Static_assert(offsetof(be_game_t, checksum) == offsetof(be_game_t, ext6) + sizeof(be_ext6_t), "the checksum follows ext6");
 
 // checks a save of n bytes whose checksum is its last 4 bytes, computed with those bytes zeroed
 static bool sum_ok(const uint8_t *buf, size_t n)
@@ -2634,6 +2657,7 @@ bool be_load(be_game_t *g, const uint8_t *buf, size_t n)
     if (magic != BE_MAGIC || size != n) return false;
     size_t keep;
     if (version == BE_SAVE_VERSION && n == sizeof(*g)) keep = sizeof(*g);
+    else if (version == 9 && n == V9_SIZE) keep = offsetof(be_game_t, ext6);
     else if (version == 8 && n == V8_SIZE) keep = offsetof(be_game_t, ext5);
     else if (version == 7 && n == V7_SIZE) keep = offsetof(be_game_t, ext4);
     else if (version == 6 && n == V6_SIZE) keep = offsetof(be_game_t, ext3);
@@ -2802,6 +2826,7 @@ bool be_act_launch(be_game_t *g, int kind, const char **msg)
             g->city[src].pop -= m->crew;
             if (cmd >= 0) { m->commander = (uint8_t)(cmd + 1); g->cit[cmd].title = 0; g->cit[cmd].role = BE_R_ASTRONAUT; }
         }
+        if (crew) trip_flight(g, i, cmd);
         be_log(g, BE_LOG_SPACE, "Liftoff! %s, arriving in %d mo", k_mission[kind], m->eta);
         g->launch_fx = 2;
         break;
@@ -3053,6 +3078,15 @@ const char *be_advice(const be_game_t *g, bool *urgent)
     char l[40], h[8];
     if (be_space_next(g, l, sizeof(l), h, sizeof(h))) return "Space is ready: open Your realm";
     if (be_has_tech(g, BE_T_MARS_HABITAT) && !g->mars_city && be_mars_window(g)) return "The Mars window is open!";
+    if (g->ext6.trip) {
+        static char on[64];
+        snprintf(on, sizeof(on), "%s is on a journey", be_trip_who(g));
+        if (on[0] == 't') on[0] = 'T';
+        return on;
+    }
+    for (int k = 0; k < BE_PLACES; k++) if (g->ext6.place[k].kind) return "A strange place waits: send somebody";
+    const char *why;
+    for (int k = 0; k < 3; k++) if (be_far_can(g, k, &why)) return "Our colonies can go further out";
     return "Your cities grow by themselves";
 }
 

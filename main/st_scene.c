@@ -287,9 +287,18 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
         }
         for (int s = 0; s <= 20; s++) st_disc(x + x0 + (x1 - x0) * s / 20, y + y0 + (y1 - y0) * s / 20, 2, ST_BLACK);
     }
+    // the way of somebody who looks at a strange place, and the places
+    if (g->ext6.trip && g->ext6.trip <= BE_TR_LIGHT && g->ext6.place[g->ext6.slot % BE_PLACES].kind && g->city[g->ext6.city % BE_CITIES].used) {
+        const be_place_t *p = &g->ext6.place[g->ext6.slot % BE_PLACES];
+        int x0, y0, x1 = p->x * ST_MAP_TILE + 9, y1 = p->y * ST_MAP_TILE + 9;
+        st_scene_map_city(g, g->ext6.city % BE_CITIES, &x0, &y0);
+        for (int s = 1; s < 10; s++) { int ax = x + x0 + (x1 - x0) * s / 10, ay = y + y0 + (y1 - y0) * s / 10; st_disc(ax, ay, 4, ST_WHITE); st_disc(ax, ay, 2, ST_BLACK); }
+    }
+    for (int k = 0; k < BE_PLACES; k++) if (g->ext6.place[k].kind) st_art_place(x + g->ext6.place[k].x * ST_MAP_TILE + 9, y + g->ext6.place[k].y * ST_MAP_TILE + 9, g->ext6.place[k].kind);
     // cities, then their names: the picked one first, ours, the others; a name that finds no room is left out
-    area_t taken[BE_CITIES * 2 + 1];
+    area_t taken[BE_CITIES * 2 + 1 + BE_PLACES];
     int n = 0;
+    for (int k = 0; k < BE_PLACES; k++) if (g->ext6.place[k].kind) taken[n++] = (area_t){ g->ext6.place[k].x * ST_MAP_TILE - 6, g->ext6.place[k].y * ST_MAP_TILE - 6, 30, 30 };
     for (int i = 0; i < BE_CITIES; i++) {
         const be_city_t *c = &g->city[i];
         int cx, cy;

@@ -14,6 +14,7 @@ typedef enum {
     MV_COLONY, MV_SETTLERS, MV_HEROES,
     MV_RESEARCH, MV_LAWS, MV_BUILD, MV_WORKS, MV_CHART, MV_FAMILIES, MV_RUNS, MV_ENDING,
     MV_DEAL, MV_WAYS, MV_MORE,
+    MV_PLACE, MV_FAR,           // a strange place on the map or (BE_FAR + k) far away; the far places
     MV_SCREEN_COUNT
 } mv_screen_t;
 

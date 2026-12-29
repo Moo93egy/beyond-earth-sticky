@@ -14,6 +14,7 @@ void make_peace(be_game_t *g, int a, int b);
 void capture_city(be_game_t *g, int ci, int to);
 void unlock(be_game_t *g, int achievement);
 void echo_add(be_game_t *g, int kind, int a, int b, int min_years, int max_years);
+void kill_citizen(be_game_t *g, int i, const char *why);
 int player_city_random(be_game_t *g);
 int random_city_of(be_game_t *g, int n);
 int new_family(be_game_t *g, int city, int trade);
@@ -42,6 +43,16 @@ bool peril_text(const be_game_t *g, char *buf, size_t n);
 const char *peril_option(const be_game_t *g, int opt);
 bool peril_decide(be_game_t *g, int opt, const char **msg);
 bool is_peril_decision(int d);
+
+// be_trip.c: journeys
+void trip_step(be_game_t *g);
+void trip_flight(be_game_t *g, int mission, int commander);            // a crew has just left
+bool trip_holds(const be_game_t *g, int mission);                      // it can't land yet
+void trip_rocket_ready(be_game_t *g, bool crew, bool first);
+bool is_trip_decision(int d);
+bool trip_text(const be_game_t *g, char *buf, size_t n);
+const char *trip_option(const be_game_t *g, int opt);
+int trip_answer(be_game_t *g, int opt, const char **msg);              // 0 can't be paid, 1 done, 2 another question follows
 
 // be_age.c: ages, more events, endings
 void ages_step(be_game_t *g);

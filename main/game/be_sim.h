@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BE_SAVE_VERSION 9
+#define BE_SAVE_VERSION 10
 
 #define BE_NATIONS   4    // nation 0 is the player
 #define BE_CITIES    18   // Earth cities + Moon base + Mars base
@@ -78,6 +78,9 @@ typedef enum {
     BE_D_RUMOUR, BE_D_PLAN_NEAR, BE_D_PLAN_DONE,      // d_a = the rival, d_b = be_aim_t
     BE_D_LEAGUE,                  // d_a = a member, d_b = bit n: nation n is in it
     BE_D_CRISIS,                  // d_a = the city, d_b = the step
+    BE_D_PLACE,                   // d_a = the place on the map
+    BE_D_LOAD,                    // what a crewed rocket takes along
+    BE_D_TRIP,                    // a step of the journey: ext6.trip, step, scene
     BE_D_COUNT
 } be_decision_t;
 
@@ -170,6 +173,7 @@ typedef enum {
     BE_E_NONE = 0, BE_E_REFUGEE_GOOD, BE_E_REFUGEE_BAD, BE_E_PRODIGY, BE_E_TRIBUTE, BE_E_SPY, BE_E_FEVER,
     BE_E_FEUD, BE_E_WEDDING, BE_E_STRIKE, BE_E_REVOLT, BE_E_INVENTOR,
     BE_E_HELPED, BE_E_REFUSED, BE_E_SCHOOL, BE_E_REBELS,
+    BE_E_SECRET,                  // a = who carries it, b = the journey (be_trip_t)
     BE_E_COUNT
 } be_echo_kind_t;
 typedef struct {
@@ -286,6 +290,27 @@ typedef struct {
     uint8_t reserve[60];
 } be_ext5_t;
 
+// Journeys: one at a time. Places on the map (ruin, wreck, light), flights to the colonies, and the far places beyond them.
+typedef enum { BE_TR_NONE = 0, BE_TR_RUIN, BE_TR_WRECK, BE_TR_LIGHT, BE_TR_MOON, BE_TR_MARS, BE_TR_ROCKS, BE_TR_ICE, BE_TR_SILENT, BE_TR_COUNT } be_trip_t;
+typedef enum { BE_LOAD_NONE = 0, BE_LOAD_FOOD, BE_LOAD_PEOPLE, BE_LOAD_PARTS } be_load_t;
+#define BE_PLACES 3
+typedef struct { uint8_t kind, x, y, city; } be_place_t;      // be_trip_t or 0, map tile, our city close by
+// added in save v10
+typedef struct {
+    be_place_t place[BE_PLACES];
+    uint8_t trip, step, good, who;        // be_trip_t, pictures done, how many went well, citizen + 1
+    uint8_t slot, city;                   // the place, BE_FAR + k, or the mission; where they set off
+    uint8_t scene, told, said;            // the picture now, the one before, and its answer: 1 + answer * 2 + went well
+    uint8_t load, lost, last;             // be_load_t; they die; kind of the newest place
+    uint8_t far;                          // bit k: far place k was reached
+    uint8_t far_cd[3];                    // months until we can go there again
+    uint8_t done_n, pad;                  // journeys finished
+    uint16_t due, place_due;              // g->months
+    uint16_t pad2;
+    uint32_t seen[3];                     // pictures shown lately
+    uint8_t reserve[40];
+} be_ext6_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version;
@@ -339,6 +364,7 @@ typedef struct {
     be_ext3_t ext3;               // added in save v7 (Sticky): history for the charts
     be_ext4_t ext4;               // added in save v8: ages, deals with rivals, more endings
     be_ext5_t ext5;               // added in save v9: difficulty, plans of the rivals, league, crises
+    be_ext6_t ext6;               // added in save v10: journeys
     uint32_t checksum;
 } be_game_t;
 
@@ -458,6 +484,9 @@ int be_title_for(const be_game_t *g, int cit);                          // the t
 #define BE_CF_SCHOOLED 0x02
 #define BE_CF_SETTLER  0x04       // came from Earth to a colony
 #define BE_CF_SPACEBORN 0x08      // born on a colony
+#define BE_CF_EXPLORER 0x10       // came home from a journey
+#define BE_CF_SCARRED 0x20        // was hurt on one
+#define BE_CF_SECRET 0x40         // saw something there, and does not talk about it
 
 // ---------- colonies ----------
 // a colony's priority lives in city.focus (colonies don't use the Earth focus)
@@ -544,6 +573,27 @@ bool be_in_league(const be_game_t *g, int nation);
 const char *be_crisis_name(int kind);
 int be_crisis_part(const be_game_t *g);              // 0 the warning; 1, 2 the choice after a good or bad start; 3..5 the end, bad to good
 int be_leaving_city(const be_game_t *g);             // a city that talks about leaving us, or -1
+
+// ---------- journeys (be_trip.c) ----------
+// pictures for the screens to draw
+typedef enum { BE_TP_NONE = 0, BE_TP_RUIN, BE_TP_WRECK, BE_TP_LIGHT, BE_TP_CAMP, BE_TP_BRIDGE, BE_TP_BEAST, BE_TP_STORM, BE_TP_TENT, BE_TP_DOOR, BE_TP_CAVE, BE_TP_GEARS, BE_TP_BOOK,
+               BE_TP_TREE, BE_TP_SWORDS, BE_TP_DECK, BE_TP_LANDING, BE_TP_ROCKS, BE_TP_ICE, BE_TP_SILENT, BE_TP_COUNT } be_trip_pic_t;
+#define BE_FAR 4                                     // targets from here on are the far places
+const char *be_trip_name(int era, int kind);         // be_trip_t
+int be_trip_steps(const be_game_t *g);               // of the journey under way
+int be_traveller(const be_game_t *g);                // who is on it, or -1
+const char *be_trip_who(const be_game_t *g);
+int be_trip_pic(const be_game_t *g);                 // of the open question
+int be_place_pic(int kind);
+void be_place_text(const be_game_t *g, int kind, int city, char *buf, size_t n);
+int be_trip_people(const be_game_t *g, int kind, int16_t *out, int max);      // who could go, the best first
+void be_trip_fit(const be_game_t *g, int cit, char *buf, size_t n);           // what they are good at
+bool be_act_trip(be_game_t *g, int target, int cit, const char **msg);        // target: a place, or BE_FAR + k
+int be_far_kind(int k);                              // k = 0..2
+bool be_far_can(const be_game_t *g, int k, const char **why);
+void be_far_cost(int k, int *gold, int *fuel);
+int be_decision_options(const be_game_t *g);         // 2 or 3 answers
+void be_decision_hint(const be_game_t *g, int opt, char *buf, size_t n);      // the chance, or what it brings; may be empty
 
 // ---------- ages and endings (be_age.c) ----------
 const char *be_age_name(int era, int age);

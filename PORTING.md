@@ -24,7 +24,7 @@ State: compiled for the Sticky and tested on a PC. Not yet tried on a board.
 
 | File | What to do |
 |---|---|
-| `main/game/be_rival.c`, `be_age.c`, `be_peril.c`, `be_int.h` | new: add them to the build |
+| `main/game/be_rival.c`, `be_age.c`, `be_peril.c`, `be_trip.c`, `be_int.h` | new: add them to the build |
 | `main/game/be_sim.c`, `be_sim.h`, `be_era.c` | changed: merge if your copy differs from 0.1.3 |
 | `main/st_art.c`, `st_art.h` | optional: 36 ink pictures, faces of the rulers, 16 icons, all drawn by code in black, white and greys. Drawing goes through `span()`, `memset` on an 8-bit 800 x 480 canvas and the `ST_*` sizes: replace those for your screen. Scenes scale, best from about 240 x 200 up |
 | `tests/test_sim.c`, `test_save.c`, `worlds-v7.bin` | the rules run on a PC without a board: `tests/run.sh` |
@@ -47,8 +47,8 @@ The rules need no screen, float or new library. `st_art.c` uses float.
 
 ## Saved worlds
 
-The save format is 8: a new block `ext4` at the end, 11,020 bytes in all here. `be_load` also reads versions 4 to 7 with the
-sizes `V4_SIZE` to `V7_SIZE` in `be_sim.c`; tested with 24 worlds of version 4 and 8 of version 7. Compare these sizes and version
+The save format is 10: `ext4` came with version 8 (11,020 bytes here), `ext5` with 9 and `ext6` with 10. `be_load` also reads versions 4 to 9 with the
+sizes `V4_SIZE` to `V9_SIZE` in `be_sim.c`; tested with 24 worlds of version 4 and 8 of version 7. Compare these sizes and version
 numbers with your own saves before you release: a device whose layout differs needs its own step in `be_load`, or its worlds are lost.
 Check that the save area and the load buffer hold the larger world.
 

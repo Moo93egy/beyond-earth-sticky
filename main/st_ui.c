@@ -522,8 +522,8 @@ static void ways_screen(const mv_view_t *v)                  // eight cards, a f
 
 static void choice_screen(const be_game_t *g, const mv_view_t *v)      // a decision: a picture, big words, big buttons
 {
-    int pic = st_art_decision(g), d = g->decision, face = ((d >= BE_D_LOAN_DUE && d <= BE_D_WEDDING) || d == BE_D_RUMOUR || d == BE_D_PLAN_NEAR) && g->d_a > 0 && g->d_a < BE_NATIONS ? g->d_a : 0;
-    int bh = 86, top = ST_H - 8 - v->n_rows * (bh + 8);
+    int pic = v->screen == MV_PLACE ? st_art_place_pic(g, v->arg) : st_art_decision(g), d = v->screen == MV_PLACE ? 0 : g->decision, face = ((d >= BE_D_LOAN_DUE && d <= BE_D_WEDDING) || d == BE_D_RUMOUR || d == BE_D_PLAN_NEAR) && g->d_a > 0 && g->d_a < BE_NATIONS ? g->d_a : 0;
+    int bh = v->n_rows > 2 ? 64 : 86, top = ST_H - 8 - v->n_rows * (bh + 8);
     int x = 28, h = top - HEAD_H - 16;
     if (face) { st_art_ruler(14, HEAD_H + 8, h * 8 / 9, g, face); x = 14 + h * 8 / 9 + 24; }
     else if (pic) { st_art(12, HEAD_H + 8, 256, h, pic, g->era); x = 292; }
@@ -531,10 +531,10 @@ static void choice_screen(const be_game_t *g, const mv_view_t *v)      // a deci
     for (int i = 0; i < v->n_rows; i++) {
         const mv_row_t *r = &v->rows[i];
         int y = top + i * (bh + 8);
-        st_box(12, y, 776, bh, 12, 3, ST_BLACK);
-        centred(24, y + (r->hint[0] ? 17 : 28), 752, &st_font_bold, r->text, ST_BLACK);
-        if (r->hint[0]) centred(24, y + 47, 752, &st_font_small, r->hint, ST_BLACK);
-        hit(12, y, 776, bh, MV_IN_ROW, r->act, r->arg);
+        if (r->kind == MV_ROW_ACTION) st_box(12, y, 776, bh, 12, 3, ST_BLACK);
+        centred(24, y + (r->hint[0] ? (bh < 80 ? 7 : 17) : (bh < 80 ? 17 : 28)), 752, &st_font_bold, r->text, ST_BLACK);
+        if (r->hint[0]) centred(24, y + (bh < 80 ? 36 : 47), 752, &st_font_small, r->hint, ST_BLACK);
+        if (r->kind == MV_ROW_ACTION) hit(12, y, 776, bh, MV_IN_ROW, r->act, r->arg);
     }
 }
 
@@ -575,7 +575,7 @@ void st_ui_draw(st_ui_t *ui, const be_game_t *g, const mv_nav_t *nav, const mv_v
     if (v->is_map) map_screen(ui, g, v);
     else if (v->scene_menu) sheet_screen(ui, g, v);
     else if (v->is_scene) town_screen(ui, g, v);
-    else if (v->screen == MV_DECISION) choice_screen(g, v);
+    else if (v->screen == MV_DECISION || v->screen == MV_PLACE) choice_screen(g, v);
     else if (v->screen == MV_ENDING) ending_screen(g, v);
     else if (v->screen == MV_GAMEOVER) fallen_screen(ui, g, v);
     else list_screen(ui, g, v);

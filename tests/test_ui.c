@@ -125,13 +125,14 @@ static void play(int months, bool rich)                  // rich: goes to space 
         const char *why;
         if (rich) { be_nation_t *us = &st_game.nation[0]; us->gold = 5000; us->metal = 3000; us->fuel = 3000; us->food += 500; us->army += 20; be_act_space(&st_game, &why); }
         be_step(&st_game);
-        if (st_game.decision) { const char *m; if (!be_act_decide(&st_game, i & 1, &m)) be_act_decide(&st_game, !(i & 1), &m); st_game.decision = 0; }
+        if (st_game.decision) { const char *m; if (!be_act_decide(&st_game, i & 1, &m)) be_act_decide(&st_game, !(i & 1), &m); for (int k = 0; k < 6 && st_game.decision == BE_D_TRIP; k++) be_act_decide(&st_game, k & 1, &m); st_game.decision = 0; }
         if (st_game.ext.ended == 1) st_game.ext.ended = 2;
     }
     st_game.ach_new = 0;
 }
 
 static int colonies;
+static void rich(void);
 static void walk(int era, uint32_t seed, int months)     // every screen of one world
 {
     char t[64];
@@ -203,6 +204,46 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
         }
         st_game.decision = 0; st_game.ext5 = keep;
     }
+    {                                                    // journeys: signs on the map, who can go, every picture with every beginning
+        be_ext6_t keep = st_game.ext6;
+        be_ext6_t *J = &st_game.ext6;
+        memset(J, 0, sizeof(*J));
+        for (int k = 0, i = 0; k < BE_PLACES && i < BE_CITIES; i++) if (st_game.city[i].used && st_game.city[i].site == BE_SITE_EARTH && i % 4 == 1) { J->place[k] = (be_place_t){ (uint8_t)(k + 1), (uint8_t)(st_game.city[i].x > 24 ? 22 : st_game.city[i].x + 3), st_game.city[i].y, (uint8_t)i }; k++; }
+        st_nav.depth = 0; st_nav.sel[0] = -1; shot(N("map-places")); check_targets(t);
+        if (J->place[2].kind) for (int i = 0; i < BE_CITIES; i++) if (abs(st_game.city[i].x - J->place[2].x) + abs(st_game.city[i].y - J->place[2].y) < 3) J->place[2].kind = 0;
+        if (J->place[2].kind) { touch(J->place[2].x * ST_MAP_TILE + 9, 52 + J->place[2].y * ST_MAP_TILE + 9); CHECK(view()->screen == MV_PLACE); }
+        int far[2] = { st_game.moon_city, st_game.mars_city }, rk = st_game.rockets, gold = st_game.nation[0].gold;
+        uint32_t techs = st_game.techs;
+        for (int ready = 0; ready < 2; ready++) {
+            if (ready) { st_game.moon_city = st_game.mars_city = 1; st_game.rockets = 1; rich(); st_game.techs = ~0u; J->far = 2; }
+            for (int k = 0; k < 7; k++) { if (k == 3) continue; open_screen(MV_PLACE, k); snprintf(t, sizeof(t), "e%d-place%d-%d", era, k, ready); shot(t); check_targets(t); }
+            open_screen(MV_FAR, 0); snprintf(t, sizeof(t), "e%d-far%d", era, ready); all_pages(t);
+        }
+        st_game.moon_city = (uint8_t)far[0]; st_game.mars_city = (uint8_t)far[1]; st_game.rockets = (uint8_t)rk; st_game.nation[0].gold = gold; st_game.techs = techs;
+        st_nav.depth = 0;
+        J->trip = 1; J->who = 1; J->city = 0; J->slot = 0; shot(N("map-journey"));
+        J->trip = 0; st_game.decision = BE_D_LOAD; shot(N("load"));
+        for (int k = 0; k < BE_PLACES; k++) if (J->place[k].kind) { st_game.decision = BE_D_PLACE; st_game.d_a = (uint8_t)k; snprintf(t, sizeof(t), "e%d-found%d", era, k); shot(t); check_targets(t); }
+        be_game_t *back = malloc(sizeof(be_game_t));
+        *back = st_game;
+        for (int kind = 1; kind < BE_TR_COUNT; kind++) for (int s = 0; s < 14; s++) {
+            const char *m;
+            int who = 0;
+            st_game = *back; st_game.rng += (uint32_t)(s * 7919 + kind);
+            for (int i = 0; i < BE_CITIZENS; i++) if (st_game.cit[i].used && st_game.city[st_game.cit[i].city].owner == BE_PLAYER) who = i;
+            st_game.mis[0].used = 1; st_game.mis[0].kind = BE_M_MARS_CREW; st_game.mis[0].crew = 12; st_game.mis[0].eta = 3;
+            memset(J, 0, sizeof(*J)); J->trip = (uint8_t)kind; J->who = (uint8_t)(who + 1); J->city = st_game.cit[who].city;
+            st_game.decision = 0; st_game.ext.ended = 2; st_game.game_over = 0; st_game.ext5.diff = 0; st_game.cit[who].health = 90;
+            for (int i = 0; i < 5 && st_game.decision != BE_D_TRIP; i++) { st_game.decision = 0; be_step(&st_game); if (st_game.ext.ended == 1) st_game.ext.ended = 2; }
+            for (int step = 0; st_game.decision == BE_D_TRIP; step++) {
+                snprintf(t, sizeof(t), "e%d-trip%d-%d-%d", era, kind, s, step); look(t);
+                if (s < 2) { check_targets(t); picture(t, false); }
+                be_act_decide(&st_game, (s + step) % be_decision_options(&st_game), &m);
+            }
+        }
+        st_game = *back; free(back);
+        st_game.decision = 0; st_game.ext6 = keep;
+    }
     for (int d = 1; d < BE_D_RUMOUR; d++)
         for (int a = 0; a < (d == BE_D_AGE ? BE_AGE_COUNT : d == BE_D_PLOT ? BE_CHAPTERS : d >= BE_D_LOAN_DUE && d <= BE_D_FREEDOM ? BE_NATIONS : 1); a++) {     // all questions
         st_nav.depth = 0;
@@ -254,7 +295,7 @@ static void first_minutes(void)
     st_game.decision = 0; draw();
     touch(660, 25); CHECK(st_nav.speed == 2);
     m0 = st_game.months;
-    for (int i = 0; i < 42; i++) { s_now += 500; st_game.decision = 0; if (st_app_tick(s_now)) draw(); }
+    for (int i = 0; i < 42; i++) { s_now += 500; if (st_game.decision) { st_game.decision = 0; draw(); } if (st_app_tick(s_now)) draw(); }
     CHECK(st_game.months - m0 >= 12 && st_game.months - m0 <= 15);
     int home = -1, x, y;
     for (int i = 0; i < BE_CITIES && home < 0; i++) if (st_game.city[i].used && st_game.city[i].owner == BE_PLAYER) home = i;

@@ -11,7 +11,7 @@ enum {
     A_NONE = 0, A_OPEN, A_BACK, A_FOCUS, A_ATTACK, A_DEAL, A_HELP, A_FOLLOW, A_TITLE,
     A_SPACE, A_PERSON, A_COLONY, A_DECIDE, A_SPEED, A_VOLUME, A_ASLEEP, A_FLIP, A_CLEAN, A_LAUNCHER, A_SAVE, A_NEW_YES, A_SLEEP, A_NEWOPT,
     A_STUDY, A_LAW, A_BUILD, A_WORK, A_RUSH, A_RECRUIT, A_SHIP,
-    A_KEEP, A_ENDNEW,
+    A_KEEP, A_ENDNEW, A_TRIP,
 };
 #define OPEN(scr, param) (((scr) << 8) | ((param) & 0xFF))
 
@@ -376,6 +376,49 @@ static void build_colony(const be_game_t *g, mv_view_t *v, int ci)
             r->color = MV_C_BAD; break;
         }
         if (!can) { r->color = MV_C_DIM; snprintf(r->hint, sizeof(r->hint), "%s", why); }
+        if (k != BE_C_SHIP) continue;
+        r = act(v, A_OPEN, OPEN(MV_FAR, 0), "Far journeys");
+        snprintf(r->value, sizeof(r->value), ">");
+        snprintf(r->hint, sizeof(r->hint), "Only from a colony: places nobody has seen");
+    }
+}
+
+// a place nobody knows, and who could go there: arg 0.. a sign on the map, BE_FAR + k far away
+static int place_kind(const be_game_t *g, int arg) { return arg >= BE_FAR ? be_far_kind(arg - BE_FAR) : arg < BE_PLACES ? g->ext6.place[arg].kind : 0; }
+static void build_place(const be_game_t *g, mv_view_t *v, int arg)
+{
+    int kind = place_kind(g, arg), gold = 30, fuel = 0;
+    const char *why = NULL;
+    snprintf(v->title, sizeof(v->title), "%s", be_trip_name(g->era, kind));
+    be_place_text(g, kind, arg < BE_PLACES ? g->ext6.place[arg].city : 0, v->body, sizeof(v->body));
+    bool can = !g->ext6.trip;
+    if (arg >= BE_FAR) { can = be_far_can(g, arg - BE_FAR, &why); be_far_cost(arg - BE_FAR, &gold, &fuel); }
+    else if (!can) why = g->ext6.slot == arg ? "Somebody is on the way there" : "One journey at a time";
+    else if (g->nation[0].gold < gold) { can = false; why = "Not enough gold"; }
+    int16_t p[3];
+    int n = be_trip_people(g, kind, p, 3);
+    for (int i = 0; i < n && can; i++) {
+        mv_row_t *r = act(v, A_TRIP, p[i], "Send %s %s", g->cit[p[i]].first, g->fam[g->cit[p[i]].family].name);
+        be_trip_fit(g, p[i], r->hint, sizeof(r->hint));
+    }
+    if (can && n) return;
+    mv_row_t *r = info_row(v, can ? "Nobody is fit to go" : why);
+    if (arg >= BE_FAR) snprintf(r->hint, sizeof(r->hint), "The journey takes a rocket, %d gold and %d fuel", gold, fuel);
+    else snprintf(r->hint, sizeof(r->hint), "The journey costs %d gold. The place stays on the map", gold);
+}
+static void build_far(const be_game_t *g, mv_view_t *v)
+{
+    snprintf(v->title, sizeof(v->title), "Far journeys");
+    snprintf(v->body, sizeof(v->body), "From here people can go where nobody has been. One journey at a time, each with a rocket from home.");
+    for (int k = 0; k < 3; k++) {
+        const char *why;
+        int gold, fuel;
+        bool can = be_far_can(g, k, &why);
+        be_far_cost(k, &gold, &fuel);
+        mv_row_t *r = with(act(v, A_OPEN, OPEN(MV_PLACE, BE_FAR + k), "%s", be_trip_name(g->era, be_far_kind(k))), MV_I_STAR);
+        snprintf(r->value, sizeof(r->value), "%dg %df >", gold, fuel);
+        if (can) snprintf(r->hint, sizeof(r->hint), "%s", (g->ext6.far >> k & 1) ? "We have been there. There is more to find" : "Nobody has ever been there");
+        else { snprintf(r->hint, sizeof(r->hint), "%s", why); r->color = MV_C_DIM; }
     }
 }
 
@@ -384,7 +427,7 @@ static int hero_score(const be_game_t *g, int i)
     const be_citizen_t *p = &g->cit[i];
     if (!p->used || g->city[p->city].owner != BE_PLAYER) return -1;
     return p->skill + p->age / 2 + (p->title ? 40 : 0) + (p->fav ? 30 : 0) + ((p->flags & BE_CF_SPACEBORN) ? 40 : 0) +
-           ((p->flags & BE_CF_SETTLER) ? 25 : 0) + ((p->flags & BE_CF_SCHOOLED) ? 10 : 0);
+           ((p->flags & BE_CF_SETTLER) ? 25 : 0) + ((p->flags & BE_CF_SCHOOLED) ? 10 : 0) + ((p->flags & BE_CF_EXPLORER) ? 30 : 0);
 }
 
 static void build_heroes(const be_game_t *g, mv_view_t *v)
@@ -406,7 +449,7 @@ static void build_heroes(const be_game_t *g, mv_view_t *v)
         snprintf(r->hint, sizeof(r->hint), "%d, %s %s. Skill %d.%s%s%s", p->age,
                  (p->flags & BE_CF_SPACEBORN) ? "born in" : (p->flags & BE_CF_SETTLER) ? "settler of" : "of", c->name, p->skill,
                  (p->flags & BE_CF_MARRIED) ? " Married." : "", (p->flags & BE_CF_SCHOOLED) ? " Schooled." : "",
-                 p->title ? " Holds a title." : "");
+                 (p->flags & BE_CF_SECRET) ? " Keeps a secret." : (p->flags & BE_CF_SCARRED) ? " Has scars from a journey." : (p->flags & BE_CF_EXPLORER) ? " Has seen strange places." : p->title ? " Holds a title." : "");
     }
 }
 
@@ -632,6 +675,8 @@ static int advice_screen(const be_game_t *g, const char *adv)
         if (be_aim_known(g, n) && be_aim_pct(g, n) > (plan ? be_aim_pct(g, plan) : 0)) plan = n;
         if (be_in_league(g, n) && (!friendly || g->nation[n].rel[0] > g->nation[friendly].rel[0])) friendly = n;
     }
+    if (strstr(adv, "strange place")) for (int k = 0; k < BE_PLACES; k++) if (g->ext6.place[k].kind) return OPEN(MV_PLACE, k);
+    if (strstr(adv, "go further")) return OPEN(MV_FAR, 0);
     if (strstr(adv, "running out of air") && air >= 0) return OPEN(MV_COLONY, air);
     if (strstr(adv, "Food runs low") && food >= 0) return OPEN(MV_CITY_MENU, food);
     if (strstr(adv, "wants to leave") && be_leaving_city(g) >= 0) return OPEN(MV_CITY_MENU, be_leaving_city(g));
@@ -1070,10 +1115,16 @@ static void build_decision(const be_game_t *g, mv_view_t *v)
     if (rival) snprintf(v->title, sizeof(v->title), "News from the %s", g->nation[g->d_a].name);
     else if (d == BE_D_CRISIS) snprintf(v->title, sizeof(v->title), "%s, step %d of 3", be_crisis_name(g->ext5.crisis), g->ext5.crisis_step + 1);
     else if (d == BE_D_PLOT) snprintf(v->title, sizeof(v->title), "The story, chapter %d of %d", g->d_a % BE_CHAPTERS + 1, BE_CHAPTERS);
-    else snprintf(v->title, sizeof(v->title), d == BE_D_ECHO ? "Years later..." : d == BE_D_AGE ? "A new age" : "A decision, ruler");
+    else if (d == BE_D_TRIP) snprintf(v->title, sizeof(v->title), "%s, step %d of %d", be_trip_name(g->era, g->ext6.trip), g->ext6.step + 1, be_trip_steps(g));
+    else if (d == BE_D_PLACE) snprintf(v->title, sizeof(v->title), "%s", be_trip_name(g->era, g->ext6.place[g->d_a % BE_PLACES].kind));
+    else snprintf(v->title, sizeof(v->title), d == BE_D_LOAD ? "The new rocket" : d == BE_D_ECHO ? "Years later..." : d == BE_D_AGE ? "A new age" : "A decision, ruler");
     be_decision_text(g, v->body, sizeof(v->body));
-    act(v, A_DECIDE, 0, "%s", be_decision_option(g, 0));
-    act(v, A_DECIDE, 1, "%s", be_decision_option(g, 1));
+    int n = be_decision_options(g);
+    for (int i = 0; i < n; i++) {
+        int o = d == BE_D_PLACE && n == 3 && i ? 3 - i : i;      // both people first, then "later"
+        mv_row_t *r = act(v, A_DECIDE, o, "%s", be_decision_option(g, o));
+        be_decision_hint(g, o, r->hint, sizeof(r->hint));
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1097,7 +1148,7 @@ const char *mv_help_text(int s)
     case MV_WORLD:
         return "THE MAP\nTap a city to pick it.\nTap it again, or its card, to visit.\n\n"
                "Beside the map: your goal, and your people, army and food a month. #1 = best of all nations.\n"
-               "UP and DOWN step through the cities.\n\nAI button: pause or go on. Hold it: sleep.";
+               "UP and DOWN step through the cities.\nA sign on a white disc is a place nobody knows: tap it to send somebody.\n\nAI button: pause or go on. Hold it: sleep.";
     case MV_TOWN:
         return "A TOWN\nYou see all of it at once.\nTap a person, or press UP and DOWN, to meet its people.\n\n"
                "Tap Orders or the card below: what the city works on, or help, follow and decide for a person.";
@@ -1118,7 +1169,14 @@ const char *mv_help_text(int s)
                "When the space row says GO, tap it to launch.";
     case MV_DECISION:
         return "A DECISION\nThe world waits for your answer. Tap one.\n\n"
-               "A crisis takes three steps. What you do in the first two decides how it ends, and what it costs.";
+               "A crisis takes three steps. What you do in the first two decides how it ends, and what it costs.\n\n"
+               "On a journey the number is the chance that it goes well. It depends on who went: their trade, skill and character.";
+    case MV_PLACE:
+        return "A STRANGE PLACE\nChoose who goes. They come to it after a few months, and then you decide step by step.\n\n"
+               "Everybody is good at something: bold, careful, clever, kind or strong. They can bring home gold, science and secrets. They can also be hurt, or never come back.";
+    case MV_FAR:
+        return "FAR JOURNEYS\nThe colonies are the only place to start from. Each journey needs a rocket on the pad, gold and fuel.\n\n"
+               "The further, the more there is to find. The last one opens when somebody has seen the second.";
     case MV_RESEARCH:
         return "SCIENCE\nTap a science: your scholars learn it, and first everything it needs.\n\n"
                "AIM: what you chose. Dashed: more steps away.\nTap the aim again to go back to the road to Mars.";
@@ -1180,7 +1238,7 @@ static void build_view(mv_nav_t *nav, const be_game_t *g, mv_view_t *v)
     else if (g->ext.ended == 1 && s != MV_CONFIRM_NEW) s = MV_ENDING;
     // a person or city can vanish while its menu is open
     if (((s == MV_PERSON_MENU || s == MV_PERSON_DECIDE) && !g->cit[arg].used) || ((s == MV_TOWN || s == MV_CITY_MENU || s == MV_COLONY || s == MV_SETTLERS || s == MV_BUILD || (s == MV_WORKS && arg != MV_ANY_CITY)) && !g->city[arg].used) ||
-        (s == MV_BUILD && g->city[arg].owner != BE_PLAYER) || ((s == MV_RIVAL || s == MV_DEAL) && !g->nation[arg & 3].alive)) {
+        (s == MV_PLACE && !place_kind(g, arg)) || (s == MV_BUILD && g->city[arg].owner != BE_PLAYER) || ((s == MV_RIVAL || s == MV_DEAL) && !g->nation[arg & 3].alive)) {
         nav->depth = 0;
         s = MV_WORLD;
     }
@@ -1210,6 +1268,8 @@ static void build_view(mv_nav_t *nav, const be_game_t *g, mv_view_t *v)
     case MV_CITY_MENU: build_city_menu(g, v, arg); break;
     case MV_COLONY: build_colony(g, v, arg); break;
     case MV_SETTLERS: build_settlers(g, v, arg); break;
+    case MV_PLACE: build_place(g, v, arg); break;
+    case MV_FAR: build_far(g, v); break;
     case MV_HEROES: build_heroes(g, v); break;
     case MV_PERSON_MENU: build_person_menu(g, v, arg); break;
     case MV_REALM: build_realm(g, v, arg); break;
@@ -1370,6 +1430,10 @@ static void activate(mv_nav_t *nav, be_game_t *g, const mv_row_t *r)
         options_of(nav, g);
         nav->depth = 0; push(nav, MV_CONFIRM_NEW, 0); nav->sfx = MV_SFX_OK;
         break;
+    case A_TRIP:
+        ok = be_act_trip(g, nav->arg[nav->depth], r->arg, &msg); say(nav, msg, ok);
+        if (ok) { nav->sfx = nav->arg[nav->depth] >= BE_FAR ? MV_SFX_SPACE : MV_SFX_OK; nav->depth = 0; nav->sel[0] = -1; }     // back to the map, where one sees them walk
+        break;
     case A_STUDY: ok = be_act_goal(g, r->arg, &msg); say(nav, msg, ok); break;
     case A_LAW: ok = be_act_toggle_law(g, r->arg, &msg); say(nav, msg, ok); break;
     case A_BUILD: ok = be_act_build(g, nav->arg[nav->depth], r->arg, &msg); say(nav, msg, ok); break;
@@ -1435,6 +1499,19 @@ static int city_at(const be_game_t *g, int x, int y)
         if (d < bd) { bd = d; best = i; }
     }
     return best;
+}
+
+static int place_at(const be_game_t *g, int x, int y)
+{
+    for (int k = 0; k < BE_PLACES; k++) {
+        const be_place_t *p = &g->ext6.place[k];
+        int dx = p->x * 8 + 4 - x, dy = p->y * 8 + 3 - y, c = city_at(g, x, y), d = dx * dx + dy * dy;
+        if (!p->kind || d > PICK_CITY * PICK_CITY) continue;
+        if (c < 0 || g->city[c].site != BE_SITE_EARTH) return k;
+        dx = g->city[c].x * 8 + 4 - x; dy = g->city[c].y * 8 + 3 - y;
+        if (d < dx * dx + dy * dy) return k;
+    }
+    return -1;
 }
 
 static int person_at(const be_game_t *g, int city, int x, int y)
@@ -1532,6 +1609,8 @@ void mv_input(mv_nav_t *nav, be_game_t *g, const mv_input_t *in)
     case MV_IN_SCENE: {
         if (v.scene_menu) { pop(nav); nav->sfx = MV_SFX_BACK; return; }   // touching outside the sheet closes it
         if (v.screen != MV_WORLD && v.screen != MV_TOWN) return;
+        int place = v.is_map ? place_at(g, in->a, in->b) : -1;
+        if (place >= 0) { push(nav, MV_PLACE, place); nav->sfx = MV_SFX_OK; return; }
         int hit = v.is_map ? city_at(g, in->a, in->b) : person_at(g, v.scene_city, in->a, in->b);
         int was = nav->sel[nav->depth];
         if (hit >= 0 && hit == was) {                 // touching the picked one again opens it
