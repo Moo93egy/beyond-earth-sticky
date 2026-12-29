@@ -1246,9 +1246,12 @@ static void activate(mv_nav_t *nav, be_game_t *g, const mv_row_t *r)
         break;
     }
     case A_SPACE:
+    {
+        int up = g->launches - g->failures;
         ok = be_act_space(g, &msg); say(nav, msg, ok);
-        if (ok && g->launch_fx) nav->sfx = MV_SFX_LAUNCH;
+        if (ok && g->launches - g->failures > up) nav->sfx = MV_SFX_LAUNCH;      // launch_fx is still there a month later
         break;
+    }
     case A_DECIDE: ok = be_act_decide(g, r->arg, &msg); say(nav, msg, ok); if (ok && (!msg || !strcmp(msg, "Done"))) nav->toast[0] = 0; break;
     case A_SPEED: next_speed(nav); break;
     case A_VOLUME: nav->volume = !nav->volume; nav->settings_changed = true; nav->sfx = MV_SFX_OK; break;

@@ -343,6 +343,42 @@ static void first_minutes(void)
     shot("after-rest");
 }
 
+static int film(void) { int n = 0; for (int i = 0; i < 400; i++) { s_now += 50; if (st_app_tick(s_now)) { draw(); n++; } } return n; }
+static void rich(void)
+{
+    be_nation_t *us = &st_game.nation[0];
+    us->gold = us->metal = us->fuel = us->food = us->science = 9000;
+    st_game.decision = 0;
+}
+static void liftoff(void)
+{
+    /* after a launch the player is back where it was ordered; building a rocket never leaves the screen */
+    int flown = 0;
+    for (uint32_t seed = 1; seed < 40 && flown < 3; seed++) {
+        int x, y;
+        st_app_begin(); be_init_world(&st_game, seed, 0, 0, 0); st_app_start(true, 1, s_now);
+        st_nav.help_seen = flown == 1 ? 1u << MV_WORLD : ~0u;        // one player who never saw a town
+        st_nav.speed = 0;
+        st_game.techs = 1u << BE_T_ROCKETRY; st_game.rockets = 1; rich();
+        open_screen(MV_REALM, 0); draw();
+        if (!find_row("Launch: ", &x, &y)) { CHECK(!"no launch row"); return; }
+        touch(x, y);
+        if (st_game.failures) { CHECK(view()->screen == MV_REALM); continue; }
+        CHECK(st_game.launches == 1 && view()->screen == MV_TOWN && !st_nav.help_open);
+        if (flown == 2) touch(400, 240);                             // seen enough: any touch ends it
+        else if (flown == 1) { int n = film(); CHECK(n >= 5 && n <= 7); }
+        else { s_now += 700; draw(); s_now += 50; if (st_app_tick(s_now)) draw(); st_app_button(ST_BTN_DOWN, s_now += 700); draw(); }
+        CHECK(view()->screen == MV_REALM && st_nav.depth == 1 && !st_nav.help_open);
+        if (flown == 1) CHECK(!((st_nav.help_seen >> MV_TOWN) & 1u));
+        CHECK(st_game.launch_fx);
+        rich();
+        if (find_row("Build a rocket", &x, &y)) { touch(x, y); CHECK(st_game.rocket_build); CHECK(view()->screen == MV_REALM); film(); CHECK(view()->screen == MV_REALM); }
+        else CHECK(!"no build row");
+        flown++;
+    }
+    CHECK(flown == 3);
+}
+
 static void every_screen(void)
 {
     s_launched = true;
@@ -398,7 +434,7 @@ int main(int argc, char **argv)
     s_dir = argc > 2 ? argv[2] : NULL;
     st_canvas_use(s_px);
     st_scene_init(s_work, s_a, s_b, s_base, s_town, s_shore);
-    if (!strcmp(what, "play")) first_minutes();
+    if (!strcmp(what, "play")) { first_minutes(); liftoff(); }
     else if (!strcmp(what, "screens")) every_screen();
     else random_player();
     if (fails) printf("%d problems\n", fails);

@@ -42,6 +42,7 @@ static mv_input_t s_last;        // that touch
 static struct { mv_input_t in; uint32_t pic; bool on; } s_click;      // the last touch that clicked
 static bool s_dirty, s_runs;     // s_runs: the clock of the world
 static int s_film;               // pictures left of a launch
+static mv_nav_t s_before;         // where the player was before it
 static int64_t s_step_at, s_input_at, s_save_at, s_saved_at, s_toast_until;
 static char s_toast[48], s_report[400];
 static uint8_t s_decision;
@@ -93,6 +94,18 @@ static int biggest_city(void)
     return best;
 }
 
+// the launch was only a look at the town: back to the screen it was ordered from
+static void film_end(void)
+{
+    if (!s_film) return;
+    s_film = 0;
+    st_nav.depth = s_before.depth;
+    memcpy(st_nav.scr, s_before.scr, sizeof(st_nav.scr));
+    memcpy(st_nav.arg, s_before.arg, sizeof(st_nav.arg));
+    memcpy(st_nav.sel, s_before.sel, sizeof(st_nav.sel));
+    st_nav.help_seen = s_before.help_seen;
+}
+
 static void after_input(int64_t now)
 {
     s_input_at = now;
@@ -102,7 +115,8 @@ static void after_input(int64_t now)
     else s_toast[0] = 0;
     st_nav.toast[0] = 0;
     int home = biggest_city();
-    if (st_nav.sfx == MV_SFX_LAUNCH && home >= 0) {      // go and see it leave: a few pictures in a row
+    if (st_nav.sfx == MV_SFX_LAUNCH && home >= 0 && st_game.ext.ended != 1) {      // go and see it leave: a few pictures in a row
+        s_before = st_nav;
         st_nav.depth = 1;
         st_nav.scr[1] = MV_TOWN;
         st_nav.arg[1] = (int16_t)home;
@@ -196,6 +210,7 @@ static bool touch(int x0, int y0, int x1, int y1, uint32_t pic, int64_t now)
     bool late = pic <= s_answered;               // aimed at a picture that did not show yet what the touch before did
     s_answered = s_pic;
     s_last = in;
+    if (s_film) { film_end(); st_nav.sfx = MV_SFX_BACK; after_input(now); return true; }         // seen enough
     if (s_report[0]) { s_report[0] = 0; st_nav.sfx = MV_SFX_BACK; after_input(now); return true; }
     if (in.kind == ST_IN_PAGE) {
         if (in.screen != s_v.screen) { sound(MV_SFX_DENY); return false; }
@@ -239,6 +254,7 @@ bool st_app_press(int x, int y, uint32_t pic, int64_t now)
 void st_app_button(st_button_t b, int64_t now)
 {
     if (st_wants.sleep) return;
+    if (s_film) { film_end(); st_nav.sfx = MV_SFX_BACK; after_input(now); return; }
     mv_input_t in = { .kind = b == ST_BTN_AI ? MV_IN_PAUSE : b == ST_BTN_UP ? MV_IN_PREV : MV_IN_NEXT };
     mv_build(&st_nav, &st_game, &s_v);
     in.screen = (uint8_t)s_v.screen;
@@ -297,7 +313,12 @@ bool st_app_tick(int64_t now)
         st_wants.save = true;
     }
     if (st_nav.settings_changed) { st_nav.settings_changed = false; st_wants.settings = true; }
-    if (s_film && !s_dirty && s_shown == s_pic) { s_film--; s_ui.day++; s_dirty = true; }
+    if (s_film && !s_dirty && s_shown == s_pic) {
+        if (s_film == 1) film_end();
+        else s_film--;
+        s_ui.day++;
+        s_dirty = true;
+    }
     return s_dirty;
 }
 
