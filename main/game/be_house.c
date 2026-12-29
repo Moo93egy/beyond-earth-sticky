@@ -150,7 +150,7 @@ static int fits(const be_game_t *g, int i)           // could this citizen wear 
     const be_citizen_t *c = &g->cit[i];
     if (!c->used || c->age < 20 || c->age > 52 || g->city[c->city].owner != BE_PLAYER || !g->city[c->city].used || g->city[c->city].site != BE_SITE_EARTH || be_traveller(g) == i) return 0;
     for (int m = 0; m < BE_MISSIONS; m++) if (g->mis[m].used && g->mis[m].commander == i + 1) return 0;
-    return 1 + c->skill + (c->title ? 30 : 0) + (c->fav ? 40 : 0) + ((c->flags & BE_CF_EXPLORER) ? 30 : 0);
+    return 1 + c->skill + (c->title ? 30 : 0) + (c->fav ? 40 : 0) + (g->ext8.hero == i + 1 ? 30 : 0) + ((c->flags & BE_CF_EXPLORER) ? 30 : 0);
 }
 static void heirs_new(be_game_t *g, bool first)
 {
@@ -317,7 +317,7 @@ static void vow_step(be_game_t *g)
         return;
     }
     if (!H->vow_due) { H->vow_due = (uint16_t)(g->months + 60 + rnd(g, 24)); return; }
-    if (g->months >= H->vow_due && be_nation_cities(g, 0) > 0 && !vow_ask(g)) H->vow_due = (uint16_t)(g->months + 12);
+    if (g->months >= H->vow_due && !quiet(g) && be_nation_cities(g, 0) > 0 && !vow_ask(g)) H->vow_due = (uint16_t)(g->months + 12);
 }
 
 /* ------------------------------------------------------------------ */
@@ -382,11 +382,11 @@ static void world_step(be_game_t *g)
 /* ------------------------------------------------------------------ */
 // In the texts: @ one of our people, # their city, & a rival nation, ^ its ruler, ~ our ruler, < the one before, * a name from the past, $ the year of a deed
 enum { N_ANY = 0, N_DEED, N_WHO, N_RIVAL, N_RULER, N_WORLD };                                                            // what the tale needs ..
-enum { W_EXPLORER = 0, W_SCARRED, W_BORN, W_OLD, W_CHILD, W_MASTER, W_SOLDIER, W_SCHOLAR, W_TITLE, W_MERCHANT };          // .. of a person
+enum { W_EXPLORER = 0, W_SCARRED, W_BORN, W_OLD, W_CHILD, W_MASTER, W_SOLDIER, W_SCHOLAR, W_TITLE, W_MERCHANT, W_GENERAL };          // .. of a person
 enum { R_FRIEND = 0, R_FOE, R_WED, R_VASSAL, R_UNDYING, R_ANY, R_BROTHERS };                                              // .. of a rival
 enum { U_OLD = 0, U_YOUNG, U_LINE, U_GIFT = 16, U_FLAW = 32 };                                                           // .. of the ruler
 enum { O_RICH = 0, O_POOR, O_BIG, O_WORK, O_WINTER, O_COLONY, O_LATE, O_SMALL, O_TWIST = 32 };                            // .. of the realm
-enum { X_NONE = 0, X_DIE, X_SKILL, X_FRIEND, X_ANGRY, X_WAR, X_PEACE, X_YOUNG, X_HEAL, X_PLACE, X_WED, X_LEAVE, X_BAND };  // what follows, besides the numbers
+enum { X_NONE = 0, X_DIE, X_SKILL, X_FRIEND, X_ANGRY, X_WAR, X_PEACE, X_YOUNG, X_HEAL, X_PLACE, X_WED, X_LEAVE, X_BAND, X_TRAITOR, X_HEIR, X_HOME };  // what follows, besides the numbers
 typedef struct { uint8_t need, val, pic, x[2]; be_tale_ch_t c; } mem_t;
 #define P(...) { __VA_ARGS__ }
 static const mem_t k_mem[] = {
@@ -461,6 +461,13 @@ static const mem_t k_mem[] = {
     { N_WORLD, O_TWIST + BE_TW_LONG, BE_MP_TREE, { 0, 0 }, { "The oldest woman in # is a hundred and forty. She has outlived four rulers and would like a better chair.", { "Give her yours", "Ask what she remembers" }, { P(0, 0, 0, 0, 0, 12, 20, 0), P(0, 150, 0, 0, 0, 0, 0, 0) } } },
     { N_WORLD, O_TWIST + BE_TW_PROUD, BE_MP_TABLE, { 0, 0 }, { "# has built a palace of its own, one floor higher than yours. They say that it is a barn.", { "Admire the barn", "Tax the top floor (+140 gold)" }, { P(0, 0, 0, 0, 0, 12, 0, 0), P(140, 0, 0, 0, 0, -10, 0, 0) } } },
     { N_WORLD, O_TWIST + BE_TW_SOIL, BE_MP_WHEAT, { 0, 0 }, { "In the black soil near # a dropped spoon has grown leaves. The farmers have stopped laughing.", { "Plant more spoons", "Boil the water (-60 gold)" }, { P(0, 90, 120, 0, 0, 0, 0, 0), P(-60, 0, 0, 0, 0, 9, 0, 0) } } },
+    // generals, who win too often
+    { N_WHO, W_GENERAL, BE_MP_SWORDS, { X_SKILL, X_TRAITOR }, { "@ has won battle after battle. In # the soldiers drink to @, and nobody drinks to ~.", { "A house, and honours (-150 gold)", "A quiet post at the border" }, { P(-150, 0, 0, 0, 5, 6, 30, 0), P(0, 0, 0, 0, 0, -4, 0, 0) } } },
+    { N_WHO, W_GENERAL, BE_MP_CROWN, { X_HEIR, X_TRAITOR }, { "The soldiers ask if @ could wear the crown one day. They ask politely, and there are nine hundred of them.", { "Why not? One day", "There is only one crown" }, { P(0, 0, 0, 0, 5, 8, 0, 0), P(0, 0, 0, 0, -4, 0, 20, 0) } } },
+    { N_DEED, BE_DE_TRAITOR, BE_MP_LETTER, { X_HOME, 0 }, { "* went over to the & in $, and now writes: \"The food is bad here, and nobody sings. May I come home?\"", { "Come home", "Never" }, { P(0, 0, 0, 0, 8, -3, 15, 0), P(0, 0, 0, 0, 0, 4, 0, 0) } } },
+    { N_DEED, BE_DE_TRAITOR, BE_MP_SWORDS, { 0, X_FRIEND }, { "The & have a new way to fight, and our soldiers know it well. * has taught it to them.", { "Learn a new one (-100 gold)", "Send * a kind letter" }, { P(-100, 0, 0, 0, 14, 0, 0, 0), P(0, 0, 0, 0, 0, -2, 5, 0) } } },
+    { N_RIVAL, R_FOE, BE_MP_TREE, { X_FRIEND, X_ANGRY }, { "An old general of the & has left the army to grow roses. ^ is furious, and the roses are very good.", { "Ask for a cutting (-30 gold)", "Ask for the battle plans" }, { P(-30, 0, 0, 0, 0, 5, 15, 0), P(0, 0, 0, 0, 7, 0, -5, 0) } } },
+    { N_DEED, BE_DE_WAR, BE_MP_CHILD, { X_FRIEND, 0 }, { "Children from # and from the & play the war of $ with sticks. This time they have agreed that nobody wins.", { "Give them cake", "Teach them the real story" }, { P(0, 0, -20, 0, 0, 7, 10, 0), P(0, 70, 0, 0, 0, 0, 0, 0) } } },
 };
 #undef P
 #define MEMS ((int)(sizeof(k_mem) / sizeof(k_mem[0])))
@@ -481,6 +488,7 @@ static bool who_ok(const be_game_t *g, int i, int what)
     case W_SOLDIER: return c->age >= 18 && c->role == BE_R_SOLDIER;
     case W_SCHOLAR: return c->age >= 18 && c->role == BE_R_SCHOLAR && c->skill >= 35;
     case W_TITLE: return c->title && c->age < 60;
+    case W_GENERAL: return g->ext8.hero == i + 1 && g->ext8.wins >= 3;
     default: return c->age >= 18 && c->role == BE_R_MERCHANT;
     }
 }
@@ -515,8 +523,9 @@ static bool cast(be_game_t *g, int m)
             if (d->kind != M->val || d->told || g->year < d->year + 6) continue;
             if (d->kind == BE_DE_TOOK && !ours(g, d->a)) continue;
             if (d->kind == BE_DE_LOST && (!g->city[d->a].used || g->city[d->a].owner == BE_PLAYER || strcmp(g->city[d->a].name, d->name))) continue;
-            if (d->kind == BE_DE_LOST || d->kind == BE_DE_TOOK || d->kind == BE_DE_FALL || d->kind == BE_DE_WAR) H->with = d->kind == BE_DE_LOST ? g->city[d->a].owner : d->b;
+            if (d->kind == BE_DE_LOST || d->kind == BE_DE_TOOK || d->kind == BE_DE_FALL || d->kind == BE_DE_WAR || d->kind == BE_DE_TRAITOR) H->with = d->kind == BE_DE_LOST ? g->city[d->a].owner : d->b;
             if (d->kind == BE_DE_WAR && (!g->nation[d->b].alive || at_war(g, 0, d->b))) continue;
+            if (d->kind == BE_DE_TRAITOR && !g->nation[d->b].alive) continue;
             if (d->kind == BE_DE_FALL && g->nation[d->b].alive) continue;
             if (d->kind == BE_DE_BUILT && !be_has_wonder(g, 0, d->a)) continue;
             H->of = (uint8_t)(k + 1);
@@ -554,7 +563,7 @@ static void tale_next(be_game_t *g)
     bool quiet = be_tale_current(g) < 0 && g->plot_step >= BE_CHAPTERS;          // the other stories are told: these come more often
     if (!H->mem_due) { H->mem_due = (uint16_t)(g->months + 84 + rnd(g, 48)); return; }
     if (g->months < H->mem_due) return;
-    H->mem_due = (uint16_t)(g->months + (quiet ? 16 : 28) + rnd(g, 24));
+    H->mem_due = (uint16_t)(g->months + (quiet ? 24 : 40) + rnd(g, 24));
     int pick = -1;
     for (int pass = 0; pass < 2 && pick < 0; pass++) {
         for (int want = pass ? 1 : 0; want < 2 && pick < 0; want++)              // first the tales about what we did
@@ -604,6 +613,20 @@ static bool tale_answer(be_game_t *g, int opt, const char **msg)
         if (M->need == N_RULER) { H->flaw = 0; *msg = "People can change"; }
         else if (c) { c->health = 95; c->flags &= (uint8_t)~BE_CF_SCARRED; }
         break;
+    case X_TRAITOR:                                  // often they stay, and sometimes they go over to a rival
+        g->ext8.wins = 0;
+        if (c && n && rnd(g, 100) < 60) {
+            snprintf(g->ext8.general[n], sizeof(g->ext8.general[n]), "%s", c->first);
+            g->ext8.kind[n] = 1;
+            g->nation[n].army += g->nation[n].army / 10;
+            be_log(g, BE_LOG_BAD, "%s goes over to %s", c->first, g->nation[n].name);
+            deed(g, BE_DE_TRAITOR, 0, n, c->first);
+            c->used = 0; g->ext8.hero = 0;
+            *msg = "In the morning the tent is empty";
+        }
+        break;
+    case X_HEIR: if (c) c->fav = 1; break;           // see fits()
+    case X_HOME: if (n) { g->ext8.general[n][0] = 0; rel_add(g, n, 0, -6); } break;
     case X_PLACE: g->ext6.place_due = (uint16_t)(g->months + 2); break;
     default: break;
     }
@@ -670,7 +693,7 @@ void house_step(be_game_t *g)
     if (H->intro) { H->intro = 0; g->decision = BE_D_TWISTS; g->d_a = H->twist[0]; g->d_b = H->twist[1]; return; }
     if (H->crowning) { g->decision = BE_D_THRONE; g->d_a = H->crowning; return; }
     vow_step(g);
-    if (g->decision == BE_D_NONE) tale_next(g);
+    if (g->decision == BE_D_NONE && !quiet(g)) tale_next(g);
 }
 
 /* ------------------------------------------------------------------ */

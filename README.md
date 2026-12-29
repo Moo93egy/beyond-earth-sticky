@@ -1,7 +1,7 @@
 # Beyond Earth for the reTerminal Sticky
 
 A small civilization that lives on e-paper: a world map, towns with people who have names, rivals, sciences, laws, great
-works, and eight ways to win, from a colony on Mars to a union of all nations. Four eras tell four stories. It is the same game as on the
+works, and eight ways to win, from a colony on Mars to a union of all nations. Five eras tell five stories. It is the same game as on the
 Folotoy AI Passport, the ESP-Mosaico and the CardputerZero, with new screens for a black and white 800 x 480 touch panel.
 
 ## Playing
@@ -23,6 +23,8 @@ Folotoy AI Passport, the ESP-Mosaico and the CardputerZero, with new screens for
   treaties, or to threaten, spy and make war. The number beside each group shows how much of it they would accept now.
 - Danger, chosen for each new world: Calm, Fair or Hard. Rivals follow secret plans and may win before you, unite against
   a giant, and crises come in three steps.
+- War: march on a city from its menu. Three questions follow, each a few months after the other: the way, the plan and what
+  becomes of the city. The map shows the armies. One campaign at a time, and half of your army goes.
 - Your realm, Goal, Ways to win: the eight endings and how far you are. The world goes on after each of them.
 - A dashed box is an order that is not possible now. War, attacks and other drastic orders ask for a second tap, and that
   tap only counts once the question is on the glass.
@@ -56,7 +58,7 @@ It needs a C compiler; the pictures end up in the directory given.
 
 | File | Part |
 |---|---|
-| `main/game/` | rules (`be_sim`, `be_rival`, `be_age`, `be_era`) and coloured pixel art, shared with the other versions |
+| `main/game/` | rules (`be_sim`, `be_war`, `be_trip`, `be_house`, `be_peril`, `be_rival`, `be_age`, `be_era`) and coloured pixel art, shared with the other versions |
 | `main/mv_view.c` | which screen is open and what is on it |
 | `main/st_canvas.c`, `st_scene.c`, `st_ui.c` | drawing for e-paper: text and shapes, map and towns in ink, the screens |
 | `main/st_art.c` | ink pictures for questions and endings, faces of the rulers, icons: all drawn by code |
@@ -66,7 +68,7 @@ It needs a C compiler; the pictures end up in the directory given.
 | `tests/test_loop.c` | the main loop with a simulated finger and panel |
 | `main/st_board.cpp`, `main.c` | panel, touch, keys, buzzer, battery, sleep, storage |
 
-The save format is version 11. The loader also accepts versions 4 to 10; the tests open 56 older worlds: 24 of version 4 and
-8 each of version 7 (0.1.3), 8 (0.2.1), 9 (0.3.0) and 10 (0.4.0).
+The save format is version 12. The loader also accepts versions 4 to 11; the tests open 64 older worlds: 24 of version 4 and
+8 each of version 7 (0.1.3), 8 (0.2.1), 9 (0.3.0), 10 (0.4.0) and 11 (0.5.0).
 
 MIT licence; parts of others are listed in `THIRD_PARTY_NOTICES.md`.

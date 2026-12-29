@@ -74,6 +74,25 @@ void house_hint(const be_game_t *g, int opt, char *buf, size_t n);
 int house_answer(be_game_t *g, int opt, const char **msg);             // 0 can't be paid
 bool apply_fx(be_game_t *g, const be_tale_ch_t *ch, int opt, int city, const char **msg);          // be_sim.c
 
+int32_t defenders(const be_game_t *g, int ci);       // be_sim.c, for be_war.c
+int attack_bonus(const be_game_t *g, int att);
+int defend_bonus(const be_game_t *g, int def);
+int win_chance(int64_t a, int64_t d);
+int nearest_city_of(const be_game_t *g, int n, int to);
+void battle_fx(be_game_t *g, int att, int ci, bool win);
+
+// be_war.c: our wars, and theirs against us
+void war_step(be_game_t *g);
+bool war_invade(be_game_t *g, int n, int ci);
+bool is_war_decision(int d);
+void war_text(const be_game_t *g, char *buf, size_t n);
+const char *war_option(const be_game_t *g, int opt);
+int war_options(const be_game_t *g);
+void war_hint(const be_game_t *g, int opt, char *buf, size_t n);
+int war_answer(be_game_t *g, int opt, const char **msg);
+#define BE_D_HOLD 255                                // not a question: nobody may ask one now
+static inline bool quiet(const be_game_t *g) { return g->months < g->ext8.quiet; }
+
 // be_age.c: ages, more events, endings
 void ages_step(be_game_t *g);
 void ages_new(be_game_t *g, int months);             // the next age begins after about this time

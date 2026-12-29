@@ -5,12 +5,13 @@
 #include <string.h>
 #include <ctype.h>
 
-static const char *const k_era[BE_ERA_COUNT] = { "Space Age", "Age of Dragons", "Age of Sail", "After the Fall" };
+static const char *const k_era[BE_ERA_COUNT] = { "Space Age", "Age of Dragons", "Age of Sail", "After the Fall", "Under the Sea" };
 static const char *const k_era_desc[BE_ERA_COUNT] = {
     "Rockets, the Moon and a living base on Mars",
     "Magic, not machines. Tame dragons, reach the Sky Isles",
     "Tall ships, far islands and pirates. Found a new world",
     "Rebuild from ruins and reclaim the lost stars",
+    "The world above burned. Leave the domes, find dry land",
 };
 static const char *const k_map[BE_MAPK_COUNT] = { "Continents", "Archipelago", "Pangaea", "Frozen" };
 static const char *const k_map_desc[BE_MAPK_COUNT] = {
@@ -35,7 +36,7 @@ const char *be_rival_kind_name(int k) { return (k >= 0 && k < BE_RIV_COUNT) ? k_
 const char *be_rival_kind_desc(int k) { return (k >= 0 && k < BE_RIV_COUNT) ? k_riv_desc[k] : ""; }
 int be_era_start_year(int e)
 {
-    static const int y[BE_ERA_COUNT] = { 2030, 830, 1620, 2240 };
+    static const int y[BE_ERA_COUNT] = { 2030, 830, 1620, 2240, 2610 };
     return (e >= 0 && e < BE_ERA_COUNT) ? y[e] : 2030;
 }
 
@@ -104,12 +105,40 @@ static const word_t k_fall[] = {
     { "Ice miner", "Digger" }, { "Researcher", "Tinkerer" }, { "Supplier", "Scrounger" },
 };
 
+// whole sentences too, where only dry land would make sense
+static const word_t k_deep[] = {
+    { "Space Elevator", "Great Lift" }, { "Asteroid Mining", "Wreck Mining" }, { "Orbital Station", "Floating Tower" },
+    { "Life Support", "Air Filters" }, { "Lunar Mining", "Reef Mining" }, { "Nuclear Drive", "Fast Ballast" },
+    { "Mars Habitat", "Dry Shelters" }, { "Hydroponics", "Lamp Gardens" }, { "Terraforming", "Healing the Land" },
+    { "Fusion Power", "Vent Power" }, { "Rocketry", "Risers" }, { "Robotics", "Diving Machines" }, { "Genetics", "Coral Breeding" },
+    { "Education", "Shell Schools" }, { "Space Act", "Rising Act" },
+    { "Oxygen plant", "Air filter" }, { "Ice drill", "Rain well" }, { "Habitat", "Shelter" }, { "Refinery", "Gas works" },
+    { "Lab", "Sounding hall" }, { "Labs", "Sounding halls" }, { "labs", "sounding halls" },
+    { "Astronaut", "Diver" }, { "astronaut", "diver" }, { "Astronauts", "Divers" }, { "astronauts", "divers" }, { "Flight Commander", "Chief Diver" },
+    { "Ice miner", "Rain catcher" }, { "Researcher", "Listener" }, { "Supplier", "Net maker" },
+    { "Martian", "Dryland-born" }, { "Mars", "Dryland" }, { "the Moon", "the Upper Reef" }, { "Moon", "Upper Reef" }, { "Earth", "the Deep" },
+    { "Satellite", "Buoy" }, { "satellite", "buoy" }, { "satellites", "buoys" },
+    { "Rocket", "Riser" }, { "rocket", "riser" }, { "Rockets", "Risers" }, { "rockets", "risers" }, { "flying machines", "model risers" },
+    { "Launch", "Send up" }, { "launch", "rise" }, { "Launches", "Ascents" }, { "launches", "ascents" },
+    { "launch window", "high tide" }, { "Launch window", "High tide" }, { "launch success", "safe ascents" }, { "Mars window is open", "tide to Dryland is high" }, { "The Mars launch window is open", "High tide: the way to Dryland is open" },
+    { "launch disaster", "diving disaster" }, { "launch failed", "ascent failed" }, { "Launch failed", "The ascent failed" },
+    { "orbit", "the upper water" }, { "space", "the open water" }, { "Space", "Open water" }, { "star ship", "great ark" },
+    { "Ocean", "Abyss" }, { "Shallows", "Slope" }, { "Plains", "Sand flats" }, { "Forest", "Kelp" }, { "Hills", "Ridges" }, { "Desert", "Hot vents" }, { "Tundra", "Cold seep" },
+    { "Drought", "Dead water" }, { "rain", "warm water" }, { "river", "current" }, { "wind", "current" }, { "the sky", "the water above" }, { "night sky", "dark water" },
+    { "comet", "light" }, { "Comet", "Light" }, { "birds", "eels" }, { "pigeons", "only eels" }, { "wolves", "sharks" }, { "deer", "turtle" }, { "carts", "sleds" },
+    { "beach", "slope" }, { "trees", "kelp" }, { "shepherds", "herders" }, { "dry well", "dark hole" }, { "gorge", "trench" }, { "swamp", "trench" },
+    { "camp fire", "lamp" }, { "burning wood", "a bright flare" }, { "Dawn", "Morning" }, { "dawn", "morning" }, { "Smoke, and strange tents", "Lights, and strange tents" },
+    { "Two moons stand in the sky", "Two moons pull at the water" },
+    { "The coast floods", "The domes leak" }, { "The sea climbs over the harbour walls and does not go back", "The water presses harder. Small domes break, and nobody builds them again" },
+};
+
 static const word_t *words(int era, int *n)
 {
     switch (era) {
     case BE_ERA_DRAGONS: *n = (int)(sizeof(k_dragons) / sizeof(k_dragons[0])); return k_dragons;
     case BE_ERA_SAIL: *n = (int)(sizeof(k_sail) / sizeof(k_sail[0])); return k_sail;
     case BE_ERA_FALL: *n = (int)(sizeof(k_fall) / sizeof(k_fall[0])); return k_fall;
+    case BE_ERA_DEEP: *n = (int)(sizeof(k_deep) / sizeof(k_deep[0])); return k_deep;
     default: *n = 0; return NULL;
     }
 }
@@ -155,6 +184,7 @@ const char *be_raid_text(int era)
     case BE_ERA_DRAGONS: return "A wild dragon circles %s, burning barns. The people scream for help.";
     case BE_ERA_SAIL: return "Pirate sails off %s! They demand gold or they burn the docks.";
     case BE_ERA_FALL: return "Scouts found sealed ruins near %s. Old treasures, or old dangers?";
+    case BE_ERA_DEEP: return "Arms as long as streets lie over the domes of %s. The kraken squeezes, and the glass sings.";
     default: return "A solar storm hits %s. Power grids flicker and sparks fly.";
     }
 }
@@ -166,6 +196,7 @@ const char *be_raid_option(int era, int opt)
         { "Fight it (army)", "Offer gold (-80 gold)" },
         { "Fight them (army)", "Pay them (-80 gold)" },
         { "Explore them", "Seal them" },
+        { "Fight it (army)", "Feed it (-80 gold)" },
     };
     return o[(era >= 0 && era < BE_ERA_COUNT) ? era : 0][opt ? 1 : 0];
 }
@@ -209,6 +240,14 @@ static const chap_t k_plot[BE_ERA_COUNT][4][2] = {
       { { "Ada decodes the vault: plans for the old rockets. The stars are in reach again.", "Use the plans", "Destroy them" },
         { "Ada sold the vault codes to a rival. Their machines wake up.", "Buy them back (-150 gold)", "Raid their vault" } },
     },
+    { // deep
+      { { "A diver named Ines swears that the light far above us is not fire. She asks for a suit to go and see.", "Give her one (-50 gold)", "Forbid it" }, {0} },
+      { { "Something sinks slowly onto our roof. It is a green leaf, and it is still alive.", "Study it (-80 gold)", "Keep it secret" }, {0} },
+      { { "Ines warns you: a captain opens our locks to a rival at night.", "Arrest him", "Trust the captain" },
+        { "Rumours say a captain opens our locks to a rival at night.", "Arrest him", "Trust the captain" } },
+      { { "Ines comes back with a map of the way up, and with a handful of dry sand.", "Follow the map", "Museum piece" },
+        { "Ines dives for a rival now, and she has gone higher than anybody of ours.", "Hire her back (-150 gold)", "Race her" } },
+    },
 };
 
 static const chap_t *chap(int era, int c, int flags)
@@ -228,6 +267,7 @@ const char *be_leader_title(int era, int trait)
         { "Warlord", "Queen", "Archmage" },
         { "Admiral", "Doge", "Sage" },
         { "Warboss", "Trader", "Keeper" },
+        { "Harpooner", "Pearler", "Sounder" },
     };
     return t[(era >= 0 && era < BE_ERA_COUNT) ? era : 0][trait % 3];
 }
@@ -242,8 +282,9 @@ const char *be_wonder_name(int era, int w)
         { "Tower of Lore", "Golden Bazaar", "Elven Gardens", "Dragon Wall", "Moonlight Temple", "Great Aerie", "Round Table", "Cloud Ark" },
         { "Grand Library", "Great Harbour", "Botanic Gardens", "Sea Fortress", "Cathedral", "Royal Shipyard", "Congress Hall", "Treasure Fleet" },
         { "Vault of Books", "Free Market", "Green Dome", "Steel Wall", "Hall of Songs", "Launch Tower", "Council Fire", "Seed Vault" },
+        { "Hall of Shells", "Pearl Market", "Kelp Gardens", "Titan Dome", "Whale Choir", "Great Locks", "Hall of Tides", "Sun Ark" },
     };
-    return w >= 0 && w < BE_W_COUNT ? n[era & 3][w] : "?";
+    return w >= 0 && w < BE_W_COUNT ? n[era >= 0 && era < BE_ERA_COUNT ? era : 0][w] : "?";
 }
 
 /* ------------------------------------------------------------------ */
@@ -561,6 +602,83 @@ static const be_tale_t k_tales[BE_ERA_COUNT][BE_TALES] = {
         { "The engine lights %s, but at nine each night all lamps go out for a minute.",
           { "Keep the minute", "Fix the lamps" }, { F(0, 0, 0, 0, 0, 7, 10, 0), F(0, 170, 0, 0, 0, -2, 0, 0) } } } },
   },
+  { // deep
+    { "The Whale Road",
+      { "The whales sing at night around %s. A child has written the song down, and it is a map.",
+        { "Follow it (-60 gold)", "Listen, and sleep" }, { F(-60, 60, 0, 0, 0, 3, 0, 0), F(0, 0, 0, 0, 0, 5, 0, 0) } },
+      { { "The song leads to a valley without a bottom. The whales wait there, and look at us.",
+          { "Send a gift of kelp", "Count and draw them" }, { F(0, 0, -60, 0, 0, 4, 10, 0), F(0, 130, 0, 0, 0, 0, 0, 0) } },
+        { "The whales have stopped singing. In %s nobody sleeps any more.",
+          { "Sing for them (-40 gold)", "Stuff our ears" }, { F(-40, 0, 0, 0, 0, 8, 0, 0), F(0, 0, 0, 0, 0, -6, 0, 0) } } },
+      { { "They swim beside our boats now. No shark comes near %s, and no net is ever empty.",
+          { "Call them friends", "Fish as much as we can" }, { F(0, 0, 100, 0, 0, 6, 25, 0), F(60, 0, 260, 0, 0, -3, 0, 0) } },
+        { "The drawings show a mark on every whale. It is the seal of %s, and it is very old.",
+          { "Search the old books", "Tell it to everybody" }, { F(0, 240, 0, 0, 0, 0, 0, 0), F(0, 0, 0, 0, 0, 5, 25, 5) } },
+        { "One young whale answers. It sings our street songs, and gets the rude ones right.",
+          { "Teach it more", "Teach it better ones" }, { F(0, 0, 0, 0, 0, 13, 0, 0), F(0, 60, 0, 0, 0, 5, 15, 0) } },
+        { "The whales are gone. An old woman in %s says: they asked us something, and we did not answer.",
+          { "Go after them (-80 gold)", "They are only whales" }, { F(-80, 160, 0, 0, 0, 5, 0, 0), F(0, 0, 0, 0, 0, -6, 0, 0) } } } },
+    { "The Crack",
+      { "There is a hairline crack in the great dome of %s. It is as long as a finger.",
+        { "Mend it now (-70 gold)", "Paint it over" }, { F(-70, 0, 0, 0, 0, 3, 0, 0), F(0, 0, 0, 0, 0, 0, 0, 0) } },
+      { { "Under the crack the glass makers find writing: poured in one night, by people in a hurry.",
+          { "Read all of it", "Pour it anew (-60 metal)" }, { F(0, 140, 0, 0, 0, 0, 0, 0), F(0, 0, 0, -60, 0, 6, 10, 0) } },
+        { "The crack is as long as an arm now. The painter of %s asks for more paint.",
+          { "Call the glass makers (-90 gold)", "Give them more paint" }, { F(-90, 0, 0, 0, 0, 4, 0, 0), F(-10, 0, 0, 0, 0, -5, 0, 0) } } },
+      { { "The writing names the people who stayed outside, so that the dome could be closed.",
+          { "Carve their names in stone", "Name the streets after them" }, { F(-30, 0, 0, 0, 0, 5, 30, 0), F(0, 0, 0, 0, 0, 10, 15, 0) } },
+        { "The new glass is so clear that fish swim into it. People in %s sit under it all evening.",
+          { "Put benches there", "Sell the recipe (+140 gold)" }, { F(0, 0, 0, 0, 0, 12, 5, 0), F(140, 0, 0, 0, 0, 0, 0, 5) } },
+        { "The glass makers came just in time. They say it was a matter of one loud sneeze.",
+          { "A feast without pepper", "A check every year" }, { F(-20, 0, 0, 0, 0, 12, 0, 0), F(0, 90, 0, 0, 0, 3, 0, 0) } },
+        { "One night a whole street of %s is under water. Everybody got out. The painter is very sorry.",
+          { "Build it again (-100 gold)", "Leave it to the fish" }, { F(-100, 0, 0, 0, 0, 8, 0, 0), F(0, 0, 90, 0, 0, -8, 0, 0) } } } },
+    { "The Bell Below",
+      { "Deep under %s a bell rings, once a day. Nobody has ever built anything down there.",
+        { "Send divers (-60 gold)", "Set our clocks by it" }, { F(-60, 80, 0, 0, 0, 0, 0, 0), F(0, 0, 0, 0, 0, 4, 0, 0) } },
+      { { "The divers find a town like %s, upside down, with its lamps lit. Nobody opens the door.",
+          { "Knock politely", "Look through a window" }, { F(0, 0, 0, 0, 0, 3, 10, 0), F(0, 140, 0, 0, 0, 0, 0, 0) } },
+        { "Since last week the bell rings twice a day. The clocks of %s are a mess.",
+          { "Ring back", "Go down and ask (-60 gold)" }, { F(0, 0, 0, 0, 0, 6, 0, 0), F(-60, 140, 0, 0, 0, 0, 0, 0) } } },
+      { { "The door opens. They look like us, and they thought that we were the ones upside down.",
+          { "Trade with them", "Learn from them" }, { F(260, 0, 0, 0, 0, 0, 10, 0), F(0, 260, 0, 0, 0, 0, 0, 0) } },
+        { "Somebody in there looked back, waved, and closed the curtain.",
+          { "Wave too", "Leave a letter" }, { F(0, 0, 0, 0, 0, 10, 10, 0), F(0, 150, 0, 0, 0, 0, 10, 0) } },
+        { "They answer with a song on many bells. All of %s stands in the streets and listens.",
+          { "Build a bell tower (-50 gold)", "Hold the day free" }, { F(-50, 0, 0, 0, 0, 10, 20, 0), F(0, 0, 0, 0, 0, 14, 0, 0) } },
+        { "The divers bring a small bell home. It rings on its own whenever somebody lies.",
+          { "Hang it in the council", "Drop it into the abyss" }, { F(0, 0, 0, 0, 0, 5, 25, 0), F(90, 0, 0, 0, 0, 0, 0, 0) } } } },
+    { "The Dry Shoes",
+      { "A stranger walks into %s. The shoes are dry, and there is dust on them.",
+        { "Ask where they come from", "Give them a bed" }, { F(0, 90, 0, 0, 0, 0, 0, 0), F(-10, 0, 0, 0, 0, 5, 0, 0) } },
+      { { "\"From above,\" says the stranger. \"There are apples.\" Nobody in %s knows the word.",
+          { "Ask for the way there", "Ask what apples are" }, { F(0, 130, 0, 0, 0, 0, 0, 0), F(0, 0, 0, 0, 0, 9, 0, 0) } },
+        { "The stranger has left. On the pillow lies something round and red, with a smell like nothing else.",
+          { "Plant it", "Divide it" }, { F(0, 0, 60, 0, 0, 4, 0, 0), F(0, 0, 0, 0, 0, 9, 0, 0) } } },
+      { { "The way is drawn on the back of a bread bill. The scholars check it. It is right.",
+          { "Print it", "Keep it for our divers" }, { F(0, 100, 0, 0, 0, 0, 25, 10), F(0, 300, 0, 0, 0, 0, 0, 0) } },
+        { "The stranger tells of orchards for a whole evening. Children in %s draw what they heard.",
+          { "Hang the pictures up", "Send them to every city" }, { F(0, 0, 0, 0, 0, 12, 5, 0), F(-30, 0, 0, 0, 0, 7, 20, 5) } },
+        { "Under the lamps of %s grows the first tree that anybody here has seen. It has three leaves.",
+          { "A guard for the tree", "A bench for the tree" }, { F(-20, 120, 0, 0, 0, 5, 0, 0), F(0, 0, 0, 0, 0, 13, 5, 0) } },
+        { "Four hundred people of %s have each eaten a crumb of it. They talk of nothing else.",
+          { "Promise them orchards", "Write a cookbook" }, { F(0, 0, 0, 0, 0, 8, 20, 0), F(60, 70, 0, 0, 0, 0, 5, 0) } } } },
+    { "The Lamp Fish",
+      { "Fish with lamps on their heads have moved into the canals of %s. They light the way home.",
+        { "Feed them (-40 food)", "Catch a few" }, { F(0, 0, -40, 0, 0, 7, 0, 0), F(40, 40, 0, 0, 0, 0, 0, 0) } },
+      { { "They wait at every door now. The lamp lighters of %s have nothing to do, and complain.",
+          { "Make them fish keepers", "Pay them off (-50 gold)" }, { F(0, 0, 0, 0, 0, 7, 5, 0), F(-50, 0, 0, 0, 0, 3, 0, 0) } },
+        { "In a glass on a scholar's table they blink to each other. It is always the same line.",
+          { "Write it down", "Let them go" }, { F(0, 140, 0, 0, 0, 0, 0, 0), F(0, 0, 0, 0, 0, 6, 5, 0) } } },
+      { { "Visitors come to %s only for the evening, when the keepers lead ten thousand lights home.",
+          { "Sell tickets (+150 gold)", "It is free, for ever" }, { F(150, 0, 0, 0, 0, 0, 10, 0), F(0, 0, 0, 0, 0, 10, 25, 0) } },
+        { "The lamp lighters have opened a tavern with the money. It is very dark in there.",
+          { "Go there incognito", "Tax the tavern" }, { F(0, 0, 0, 0, 0, 10, 10, 0), F(110, 0, 0, 0, 0, -2, 0, 0) } },
+        { "The line can be read at last. It says: please do not tap on the glass.",
+          { "Sorry", "Ask for more" }, { F(0, 0, 0, 0, 0, 8, 15, 0), F(0, 210, 0, 0, 0, 0, 0, 0) } },
+        { "One of them comes back each evening and blinks at the scholar's window until the lamp goes on.",
+          { "Leave the window open", "Tell the children" }, { F(0, 100, 0, 0, 0, 5, 0, 0), F(0, 0, 0, 0, 0, 12, 0, 0) } } } },
+  },
 };
 /* ------------------------------------------------------------------ */
 /* the last two chapters of the story: chapter 5 depends on chapter 1, */
@@ -620,6 +738,19 @@ static const plot_end_t k_plot_end[BE_ERA_COUNT] = {
         { "Build a school", "Carve it on the gate" }, { F(0, 300, 0, 0, 0, 5, 0, 0), F(0, 0, 0, 0, 0, 12, 30, 0) } },
       { "The tablet shows one last film: people like us, laughing at a table under trees.",
         { "Show it to everyone", "Keep it safe" }, { F(0, 0, 0, 0, 0, 14, 20, 0), F(0, 180, 0, 0, 0, 0, 20, 0) } } } },
+  { // deep
+    { { "The air line of Ines comes up without her. On the hook hangs a daisy.",
+        { "Go up after her (-120 gold)", "Keep the flower" }, { F(-120, 80, 0, 0, 0, 4, 0, 0), F(0, 0, 0, 0, 0, -4, 20, 0) } },
+      { "Ines knocks at our lock at night. Her rival has taken her suit, and she held her breath.",
+        { "Let her in (-60 gold)", "Only her logbook" }, { F(-60, 60, 0, 0, 0, 5, 0, 0), F(0, 150, 0, 0, 0, -4, 0, 0) } } },
+    { { "She sits on a warm rock with her shoes off. \"Sorry,\" says Ines. \"I forgot the time. Look.\"",
+        { "Tell the whole world", "Draw it, hill by hill" }, { F(0, 200, 0, 0, 0, 5, 40, 15), F(0, 450, 0, 0, 0, 0, 0, 0) } },
+      { "Every spring a daisy comes down to our roof. Someone up there has not forgotten us.",
+        { "Send something up", "Hold a feast that day" }, { F(0, 300, 0, 0, 0, 5, 10, 0), F(0, 0, 0, 0, 0, 13, 25, 0) } },
+      { "Ines teaches children to hold their breath. The record is held by a girl of nine.",
+        { "Build her a pool", "Give the girl a suit" }, { F(0, 0, 0, 0, 0, 13, 20, 0), F(0, 300, 0, 0, 0, 0, 10, 0) } },
+      { "The logbook ends with a drawing of the sun. She has written under it: bring a hat.",
+        { "Hang it in the hall", "Make ten thousand hats" }, { F(0, 100, 0, 0, 0, 5, 30, 0), F(120, 0, 0, 0, 0, 10, 0, 0) } } } },
 };
 const be_tale_ch_t *be_plot_end(int era, int c, int flags)
 {

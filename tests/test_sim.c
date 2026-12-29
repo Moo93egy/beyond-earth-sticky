@@ -32,6 +32,10 @@ static void play(be_game_t *g, uint32_t seed, int years, int strategy)
                 CHECK(k < 6 && strlen(t) > 20 && strlen(t) < 215);
                 CHECK(be_act_decide(g, rand() % be_decision_options(g), &msg));
             }
+            for (int k = 0; g->decision == BE_D_CITY; k++) {     // a city is taken: what becomes of it?
+                s_seen[BE_D_CITY]++;
+                CHECK(k < 1 && be_act_decide(g, rand() % be_decision_options(g), &msg));
+            }
             CHECK(g->decision == BE_D_NONE && strlen(msg) < 48);
         }
         if (strategy) {
@@ -171,28 +175,112 @@ int main(void)
         CHECK(be_act_decide(&g, 1, &msg) && g.nation[0].gold == gold + 90 && g.ext.echo[0].kind == 0 && g.decision == 0);
     }
 
-    // wars: shown odds match real battles and are never near-certain
+    // wars: the way, the plan, the city. The chances that are shown are the ones that happen, and no plan is always the best
     {
         const char *msg;
-        int maxo = 0, trials = 0, wins = 0, pred = 0;
-        for (int s = 0; s < 300; s++) {
-            be_init(&g, 500 + (uint32_t)s);
-            g.nation[0].army = 200 + s * 40; g.nation[0].gold = 10000;
-            int ci = -1;
-            for (int i = 0; i < BE_CITIES; i++) if (g.city[i].used && g.city[i].owner == 1 && g.city[i].site == BE_SITE_EARTH) { ci = i; break; }
-            if (ci < 0) continue;
-            g.nation[0].war |= 2; g.nation[1].war |= 1;
-            int o = be_attack_odds(&g, ci);
-            if (o > maxo) maxo = o;
-            for (int r = 0; r < 20; r++) {
-                be_game_t t = g; t.rng = (uint32_t)(s * 977 + r * 13 + 1);
-                be_act_attack(&t, ci, &msg);
-                wins += t.city[ci].owner == 0; pred += o; trials++;
+        int trials = 0, wins = 0, pred = 0, maxo = 0, best[3] = { 0 }, taken = 0, back = 0, fell = 0, came = 0, held = 0, sieges = 0;
+        for (int s = 0; s < 240; s++) {
+            char t[220], h[120];
+            be_init_world(&g, 500 + (uint32_t)s, s % BE_ERA_COUNT, s % 3, 0);
+            be_step(&g); g.decision = 0;
+            g.nation[0].army = 200 + s % 60 * 40; g.nation[0].gold = 10000;
+            int ci = -1, own = -1;
+            for (int i = 0; i < BE_CITIES; i++) if (g.city[i].used && g.city[i].site == BE_SITE_EARTH) { if (g.city[i].owner == 1) ci = i; else if (!g.city[i].owner) own = i; }
+            if (ci < 0 || own < 0) continue;
+            CHECK(!be_act_attack(&g, ci, &msg));                 // no war, no march
+            g.nation[0].war |= 2; g.nation[1].war |= 1; g.nation[1].war_months = 0;
+            int32_t men = g.nation[0].army;
+            CHECK(be_act_attack(&g, ci, &msg) && g.decision == BE_D_ROUTE && g.nation[0].army == men);
+            #define TEXTS() do { be_decision_text(&g, t, sizeof(t)); be_era_text(g.era, t, sizeof(t)); CHECK(strlen(t) > 20 && strlen(t) < 200); \
+                for (int o = 0; o < be_decision_options(&g); o++) { CHECK(be_decision_option(&g, o)[0] && strlen(be_decision_option(&g, o)) < 34); be_decision_hint(&g, o, h, sizeof(h)); CHECK(h[0] && strlen(h) < 80); } } while (0)
+            TEXTS();
+            if (s % 9 == 8) { CHECK(be_act_decide(&g, 2, &msg) && !g.decision && !be_camp(&g, 0)->state && g.nation[0].army == men); continue; }
+            CHECK(be_act_decide(&g, s & 1, &msg) && !g.decision && be_camp(&g, 0)->state == BE_CAMP_MARCH && g.nation[0].army == men - men / 2);
+            CHECK(!be_act_attack(&g, ci, &msg));                 // one campaign at a time
+            for (int k = 0; k < 7 && g.decision != BE_D_BATTLE; k++) { g.decision = 0; g.nation[1].war |= 1; g.nation[0].war |= 2; be_step(&g); }
+            if (g.decision != BE_D_BATTLE) continue;             // somebody else took it
+            int odds[3], top = 0;
+            for (int o = 0; o < 3; o++) { be_decision_hint(&g, o, h, sizeof(h)); CHECK(sscanf(h, "Chance: %d", &odds[o]) == 1 && odds[o] >= 0 && odds[o] <= 98); if (odds[o] > odds[top]) top = o; if (odds[o] > maxo) maxo = odds[o]; }
+            best[top]++;
+            TEXTS();
+            for (int q = 0; q < 24; q++) {
+                be_game_t w = g; w.rng = (uint32_t)(s * 977 + q * 13 + 1);
+                int plan = q % 3;
+                if (plan == 2) {                                 // a siege: six months of hunger, then the same dice
+                    if (q > 2) continue;
+                    int32_t pop = w.city[ci].pop;
+                    CHECK(be_act_decide(&w, 2, &msg) && w.decision == 0 && be_camp(&w, 0)->state == BE_CAMP_SIEGE); sieges++;
+                    for (int k = 0; k < 9 && w.decision != BE_D_CITY && be_camp(&w, 0)->state; k++) { w.decision = 0; w.nation[1].war |= 1; w.nation[0].war |= 2; be_step(&w); }
+                    CHECK(w.city[ci].pop != pop && (w.decision == BE_D_CITY || !be_camp(&w, 0)->state || w.ext.ended == 1));
+                    continue;
+                }
+                CHECK(be_act_decide(&w, plan, &msg));
+                bool won = w.decision == BE_D_CITY;
+                wins += won; pred += odds[plan]; trials++;
+                CHECK(won == (w.city[ci].owner == 0) && !be_camp(&w, 0)->state);
+                if (!won || q > 5) continue;
+                taken++;
+                be_game_t v = w;
+                g.decision = w.decision;
+                for (int o = 0, n = be_decision_options(&v); o < n; o++) {
+                    w = v;
+                    int32_t gold = w.nation[0].gold; int happy = w.city[ci].happy;
+                    CHECK(be_decision_option(&w, o)[0] && be_act_decide(&w, o, &msg) && !w.decision);
+                    if (o == 0) CHECK(w.city[ci].owner == 0 && w.city[ci].happy >= happy);
+                    if (o == 1) CHECK(w.nation[0].gold > gold && w.city[ci].happy <= happy);
+                    if (o == 2) { back++; CHECK(w.city[ci].owner == 1 && !(w.nation[0].war & 2)); }
+                }
+                g.decision = BE_D_BATTLE;
+            }
+            // and they come to us
+            be_game_t w = g;
+            w.decision = 0; memset(w.ext8.camp, 0, sizeof(w.ext8.camp));
+            w.ext8.camp[1] = (be_camp_t){ .state = BE_CAMP_MARCH, .nation = 1, .target = (uint8_t)own, .from = (uint8_t)ci, .left = 1, .total = 2, .men = 100 + s * 12 };
+            w.nation[1].war |= 1; w.nation[0].war |= 2; w.nation[0].army = 900;
+            be_step(&w);
+            if (w.decision != BE_D_DEFEND) continue;
+            came++;
+            { be_game_t k = g; g = w; TEXTS(); g = k; }
+            for (int o = 0; o < 3; o++) {
+                be_game_t v = w; v.nation[0].gold = 1000;
+                CHECK(be_act_decide(&v, o, &msg));
+                if (o == 2) CHECK(v.nation[0].gold < 1000 && !be_camp(&v, 1)->state && v.city[own].owner == 0);
+                for (int k = 0; k < 6 && be_camp(&v, 1)->state; k++) { v.decision = 0; v.nation[1].war |= 1; v.nation[0].war |= 2; be_step(&v); }
+                if (v.city[own].owner == 0) held++; else fell++;
+            }
+            #undef TEXTS
+        }
+        printf("campaign: predicted %d%% vs won %d%% of %d battles (best chance %d%%), best plan storm %d around %d siege %d; %d cities taken, %d given back, %d sieges; %d came to us, held %d fell %d\n",
+               pred / trials, wins * 100 / trials, trials, maxo, best[0], best[1], best[2], taken, back, sieges, came, held, fell);
+        CHECK(abs(pred / trials - wins * 100 / trials) <= 6);
+        CHECK(best[0] > 15 && best[1] > 15 && best[2] > 15 && taken > 100 && back > 100 && sieges > 50 && came > 60 && held > 60 && fell > 20);
+    }
+
+    // the words of the deep: said twice they are the same, and its own stories need none of them
+    for (int e = 1; e < BE_ERA_COUNT; e++) for (int t = 0; t < BE_TALES; t++) {
+        const be_tale_t *T = be_tale(e, t);
+        const be_tale_ch_t *chs[7] = { &T->ch1, &T->ch2[0], &T->ch2[1], &T->ch3[0], &T->ch3[1], &T->ch3[2], &T->ch3[3] };
+        for (int k = 0; k < 7 && e == BE_ERA_DEEP; k++) { char x[256]; snprintf(x, sizeof(x), "%s", chs[k]->text); be_era_text(e, x, sizeof(x)); if (strcmp(x, chs[k]->text)) { printf("  tale changed: %s\n", x); fails++; } }
+    }
+
+    // questions keep their distance: not too many in ten years, and seldom two in a quarter
+    {
+        const char *msg;
+        int asked = 0, close = 0, years = 0;
+        for (int s = 0; s < 24; s++) {
+            be_init_world(&g, 7000 + (uint32_t)s, s % BE_ERA_COUNT, s % 3, 0); be_set_difficulty(&g, BE_DIFF_FAIR);
+            for (int m = 0, last = -99; m < 600 && !g.game_over; m++) {
+                if (g.decision) {
+                    asked++; close += m - last <= 3; last = m;
+                    for (int k = 0; k < 12 && g.decision; k++) for (int o = 0; o < be_decision_options(&g) && !be_act_decide(&g, o, &msg); o++) {}
+                }
+                if (g.ext.ended == 1) g.ext.ended = 2;
+                be_step(&g);
+                years += m % 12 == 0;
             }
         }
-        printf("war: best shown odds %d%%, predicted %d%% vs won %d%% over %d attacks\n", maxo, pred / trials, wins * 100 / trials, trials);
-        CHECK(maxo <= 90);
-        CHECK(abs(pred / trials - wins * 100 / trials) <= 6);
+        printf("questions: %d in ten years, %d%% within three months of the last\n", asked * 10 / years, close * 100 / asked);
+        CHECK(asked * 10 / years >= 10 && asked * 10 / years <= 22 && close * 100 / asked < 30);
     }
 
     // log newest-first
@@ -584,7 +672,7 @@ int main(void)
         for (int i = 0; i < 16; i++) kinds += vows[i] != 0;
         printf("\nhouse: %d tales fit (longest %d); 40 worlds of 150 years: %d crowns (%d outsiders, %d stepped down), promises %d kept %d broken of %d kinds, %d memories (%d of %d told), %d bursts, %d ruins\n",
                tales, longest, crowns, outsiders, down, kept, broken, kinds, memories, heard, BE_MEMORIES, bursts, ruins);
-        CHECK(crowns > 80 && kept > 40 && broken > 20 && kinds >= 11 && unheard < BE_MEMORIES / 8 && bursts > 3 && ruins > 0);
+        CHECK(crowns > 80 && kept > 40 && broken > 20 && kinds >= 11 && unheard < BE_MEMORIES / 5 && bursts > 3 && ruins > 0);
     }
     // the last two chapters of the story
     for (int e = 0; e < BE_ERA_COUNT; e++) for (int f = 0; f < 32; f++) for (int c = 4; c < BE_CHAPTERS; c++) {

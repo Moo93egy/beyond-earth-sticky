@@ -119,7 +119,7 @@ static void cart(const item_t *it)
 {
     int x = it->x, y = it->y, d = it->a & 1 ? -1 : 1;
     p_shade(x - 9, y, 19, 1, 0, 90);
-    if (s_era == BE_ERA_SPACE) {
+    if (s_era == BE_ERA_SPACE || s_era == BE_ERA_DEEP) {
         p_rect(x - 8, y - 5, 17, 4, it->c); p_rect(x - 5, y - 8, 10, 3, p_dark(it->c, 40)); p_rect(x - 8, y - 5, 17, 1, p_lite(it->c, 90));
         p_rect(x - 4, y - 7, 4, 2, 0xa8d0e8); p_rect(x + 1, y - 7, 3, 2, 0xa8d0e8);
         p_disc(x - 5, y - 1, 1, 0x1a1a1e); p_disc(x + 5, y - 1, 1, 0x1a1a1e);
@@ -145,6 +145,18 @@ static void tree(int x, int y, int seed)
 {
     int sway = p_sin((int)(s_ms / 14) + seed * 31) > 170;
     uint32_t h = p_hash((uint32_t)seed, 3, 9);
+    if (s_era == BE_ERA_DEEP) {                              // kelp, and coral between it
+        if (h % 3 == 0) {
+            for (int k = 0; k < 5; k++) { int a = 150 + k * 21; for (int q = 0; q < 8; q++) p_rect(x + p_cos(a) * q / 256, y + p_sin(a) * q / 256, 2, 1, q > 5 ? 0xf0d8d0 : 0x9a4a48); }
+            return;
+        }
+        for (int b = 0; b < 2; b++) for (int k = 0; k < 17 - b * 5; k++) {
+            int kx = x + b * 4 + p_sin(k * 22 + seed * 31 + (int)(s_ms / 20)) * 2 / 256;
+            px(kx, y - k, 0x24432c); px(kx + 1, y - k, 0x24432c);
+            if (k % 4 == 2) p_rect(k & 4 ? kx + 1 : kx - 3, y - k - 1, 3, 2, 0x24432c);
+        }
+        return;
+    }
     if (s_ter_kind == BE_TER_DESERT) {
         if (h & 1) { p_shade(x - 1, y, 6, 1, 0, 80); p_rect(x, y - 11, 3, 11, 0x4f8a3a); p_rect(x + 2, y - 11, 1, 11, 0x38682a); p_rect(x - 3, y - 8, 2, 4, 0x4f8a3a); p_rect(x - 2, y - 5, 2, 2, 0x4f8a3a); p_rect(x + 4, y - 9, 2, 3, 0x4f8a3a); p_rect(x + 3, y - 7, 2, 2, 0x4f8a3a); if (s_season == 0) px(x + 1, y - 12, 0xff7ab0); return; }
         for (int k = 0; k < 13; k++) p_rect(x + k / 5, y - k, 2, 1, k & 1 ? 0x9a7a4a : 0x7a5e38);        // a palm
@@ -202,12 +214,24 @@ static void field(int x, int y, int seed, bool famine)       // y = lower edge
 }
 
 /* ---------------- houses ---------------- */
+static void pod(int x, int y, uint32_t h, int size, uint32_t roof)       // a round house of the deep, and a taller one on top of it
+{
+    int hh = size ? 19 : 12;
+    if (size == 2) { p_ellipse(x + 8, y - 20, 6, 9, 0x5a6a70, 256); p_ellipse(x + 8, y - 20, 5, 8, 0xe8ece4, 256); p_disc(x + 8, y - 23, 2, 0x2a3a48); p_disc(x + 8, y - 23, 1, SHINE(0xffe8a0)); }
+    p_ellipse(x + 8, y - hh / 2, 9, hh / 2 + 1, p_dark(roof, 90), 256);
+    p_ellipse(x + 8, y - hh / 2 + 1, 8, hh / 2 - 1, 0xeee8d8, 256);
+    p_ellipse(x + 8, y - hh + 3, 6, 3, p_mix(roof, 0xffffff, (int)(h >> 9) % 50), 256);
+    p_rect(x - 1, y - 2, 19, 2, 0x5a6a70);
+    p_disc(x + 5, y - (size ? 10 : 7), 2, 0x2a3a48); p_disc(x + 5, y - (size ? 10 : 7), 1, h & 3 ? SHINE(0xffe8a0) : 0x8ab0c0);
+    p_rect(x + 10, y - 6, 4, 6, 0x3a3230); if (size) p_rect(x + 9, y - 13, 5, 2, 0x2a3a48);
+}
 static void house(int x, int y, int seed, int size, uint32_t roof)   // size 0 cottage, 1 two floors, 2 tall
 {
     uint32_t h = p_hash((uint32_t)seed, 5, 77);
     static const uint32_t walls[4][4] = { { 0xeadfc8, 0xd8dde4, 0xe8d0b8, 0xf0ece0 }, { 0xe6d8b4, 0xd8c49a, 0xe0cda8, 0xcdb68a }, { 0xf4ecd8, 0xf0d8b8, 0xd8e4e0, 0xf6e6c0 }, { 0xa89c8a, 0x9a8a74, 0xb0a08c, 0x8a8680 } };
-    uint32_t w = walls[s_era][h & 3];
     shadow(x, y, 17);
+    if (s_era == BE_ERA_DEEP) { pod(x, y, h, size, roof); return; }
+    uint32_t w = walls[s_era][h & 3];
     if (s_era == BE_ERA_SPACE && size == 2) {                // a block of flats
         int hh = 24 + (int)(h >> 4) % 8;
         wall(x, y, 17, hh, p_mix(w, 0xb8c4d4, 120));
@@ -463,8 +487,29 @@ static void great_work(int w, int x, int y, int done)            // done 0..30; 
 }
 
 /* ---------------- sky, hills and ground ---------------- */
+// Cities under the sea: dark water, and over the town a dome with lamps in it. Paper white inside, so that one can read the town.
+static void deep_sea(const be_city_t *c)
+{
+    enum { CX = TW / 2, CY = HOR + 6, RX = TW / 2 + 6, RY = HOR - 1 };
+    for (int y = 0; y < HOR + 4; y++)
+        for (int x = 0; x < ART_W; x++) {
+            int wx = x + p_ox, dx = (wx - CX) * 256 / RX, dy = (y - CY) * 256 / RY, d = dx * dx + dy * dy;
+            uint32_t v = d < 60000 ? 0xc4e0f8 : d < 66500 ? 0x0a1420 : p_mix(0x2c4a68, 0x101c30, y * 256 / HOR);
+            if (d >= 66500 && ((wx * 3 + y * 5) % 150) < 26) v = p_lite(v, 30 - y * 30 / HOR);           // light from far above
+            if (d < 60000 && (wx - CX) % 58 == 0) v = 0x8aa0b0;                                       // ribs of the dome
+            P[y * ART_W + x] = v;
+        }
+    for (int i = 0; i < 26; i++) {                           // fish outside, in the corners over the dome
+        uint32_t h = p_hash((uint32_t)i, (uint32_t)c->x, 91);
+        int left = i & 1, x = left ? (int)(h % 78) : TW - 1 - (int)(h % 78), y = 3 + (int)(h >> 9) % 26, dir = h >> 20 & 1 ? 1 : -1;
+        int dx = (x - CX) * 256 / RX, dy = (y - CY) * 256 / RY;
+        if (dx * dx + dy * dy < 74000) continue;
+        p_ellipse(x, y, 3, 1, 0xe8f0f0, 256); p_rect(x - dir * 5, y - 1, 2, 3, 0xe8f0f0);
+    }
+}
 static void sky(const be_game_t *g, const be_city_t *c, bool coast, bool rain)
 {
+    if (s_era == BE_ERA_DEEP) { deep_sea(c); return; }
     static const struct { int16_t at; uint32_t top, low; } key[] = {
         { 0, 0x5a90d0, 0xf4d0a8 }, { 70, 0x3f86d8, 0xb8dcf0 }, { 540, 0x3f86d8, 0xc0e0f0 }, { 640, 0x4a5aa8, 0xffb060 }, { 690, 0x3a2a68, 0xf0704a },
         { 745, 0x0a1030, 0x2a2a58 }, { 940, 0x080e2a, 0x1e2850 }, { 985, 0x38407a, 0xe89a90 }, { 1024, 0x5a90d0, 0xf4d0a8 } };
@@ -564,8 +609,9 @@ static void build_ground(const be_city_t *c)
     if (s_season == 2 && s_ter_kind != BE_TER_DESERT && s_ter_kind != BE_TER_SNOW) base = 0x96a04e;
     if (s_season == 0 && s_ter_kind == BE_TER_PLAIN) base = 0x78b854;
     if (s_era == BE_ERA_FALL) base = p_mix(base, 0x9a8060, 120);
+    if (s_era == BE_ERA_DEEP) base = s_ter_kind == BE_TER_FOREST ? 0x9aa888 : 0xd0c4a0;          // sand
     if (s_snow) base = p_mix(base, 0xf0f5f9, 200);
-    static const uint32_t road_c[4] = { 0x6a6e78, 0xa89a84, 0xc0a878, 0x7a7268 };
+    static const uint32_t road_c[BE_ERA_COUNT] = { 0x6a6e78, 0xa89a84, 0xc0a878, 0x7a7268, 0xc8c0a8 };
     uint32_t rd = road_c[s_era];
     if (s_snow) rd = p_mix(rd, 0xe4eaf0, 90);
     for (int y = HOR; y < ART_H; y++)
@@ -619,16 +665,17 @@ void art_town(uint16_t *buf, const be_game_t *g, int ci, int focus, uint32_t ms,
     scene_watch(g, ms);
     if (c->site != BE_SITE_EARTH) { scene_colony(buf, g, ci, focus, ms, cam); return; }
     s_ms = ms;
-    s_era = g->era & 3;
+    s_era = g->era % BE_ERA_COUNT;
     s_phase = scene_phase(ms, c->x * 8);
     s_night = p_night(s_phase);
     s_ter_kind = be_terrain(g, c->x, c->y);
     s_season = scene_season(g);
     if (s_season == 3 && s_ter_kind == BE_TER_DESERT) s_season = 2;
     s_snow = s_season == 3 || s_ter_kind == BE_TER_SNOW;
+    if (s_era == BE_ERA_DEEP) { s_season = 1; s_snow = false; s_night = 0; }     // no seasons and no weather down there
     bool coast = false;
     for (int d = 0; d < 4 && !coast; d++) coast = be_terrain(g, c->x + (d == 1) - (d == 2), c->y + (d == 0) - (d == 3)) <= BE_TER_COAST;
-    bool wet = !s_snow && s_ter_kind != BE_TER_DESERT && p_hash(g->months / 2, (uint32_t)ci, 5) % 6 == 0;
+    bool wet = s_era != BE_ERA_DEEP && !s_snow && s_ter_kind != BE_TER_DESERT && p_hash(g->months / 2, (uint32_t)ci, 5) % 6 == 0;
     bool storm = wet && p_hash(g->months / 2, (uint32_t)ci, 6) % 3 == 0;
     bool famine = g->nation[c->owner].food <= 0;
 

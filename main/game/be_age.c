@@ -16,6 +16,7 @@ const char *be_age_name(int era, int age)
         { "", "The Ice Queen's Reign", "The Witch Fever", "The Golden Court", "The Caravan Years", "The War Horns", "The Drowning" },
         { "", "The Frozen Seas", "The Ship Fever", "The Golden Age", "The Spice Boom", "The War Drums", "The Great Tides" },
         { "", "The Ash Winter", "The Rust Fever", "The Second Dawn", "The Barter Years", "The Warband Years", "The Black Tide" },
+        { "", "The Cold Current", "The Gill Fever", "The Pearl Years", "The Great Barter", "The War Horns", "The Crushing Years" },
     };
     return age > 0 && age < BE_AGE_COUNT ? n[eraof(era)][age] : "";
 }
@@ -343,7 +344,7 @@ bool age_decide(be_game_t *g, int opt, const char **msg)
 /* ------------------------------------------------------------------ */
 const char *be_end_name(int era, int e)
 {
-    static const char *const stars[BE_ERA_COUNT] = { "Beyond Earth", "Beyond the Sky", "Around the World", "Back to the Stars" };
+    static const char *const stars[BE_ERA_COUNT] = { "Beyond Earth", "Beyond the Sky", "Around the World", "Back to the Stars", "Under the Sun" };
     static const char *const n[BE_END_COUNT] = { "", "A New World", "One Crown", "The Great Union", "The Shining Realm", "The Golden Roads", "Lord of All Crowns", "", "The People Rule" };
     return e == BE_END_STARS ? stars[eraof(era)] : e > 0 && e < BE_END_COUNT ? n[e] : "";
 }
@@ -363,6 +364,7 @@ const char *be_end_text(const be_game_t *g, int e, char *buf, size_t n)
         "The Elder Flight rises, a hundred dragons strong, to the lands above the sky. The songs begin tonight.",
         "The great fleet returns from the other side. The world is round, and we have drawn all of it.",
         "The first ship since the Fall climbs into the dark. Children who never saw one point at the sky.",
+        "The great ark breaks the surface, and the hatch opens. Nobody says a word. Then a child laughs at the light.",
     };
     static const char *const t[BE_END_COUNT] = {
         "", "Its people grow their own food and make their own air. They no longer need us, and they send flowers.",

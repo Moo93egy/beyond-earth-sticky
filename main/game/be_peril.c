@@ -379,7 +379,7 @@ static bool crisis_decide(be_game_t *g, int opt, const char **msg)
     be_log(g, end ? BE_LOG_GOOD : BE_LOG_BAD, "%s in %s %s", be_crisis_name(kind), c->name, how[end]);
     X->crisis = 0; X->crisis_step = X->crisis_good = 0;
     X->crisis_n = (uint8_t)clampi(X->crisis_n + 1, 0, 250);
-    X->crisis_due = (uint16_t)(g->months + (diff(g) == BE_DIFF_HARD ? 48 : 78) + rnd(g, 42));
+    X->crisis_due = (uint16_t)(g->months + (diff(g) == BE_DIFF_HARD ? 64 : 108) + rnd(g, 42));
     return true;
 }
 

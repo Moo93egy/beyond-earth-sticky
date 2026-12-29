@@ -97,7 +97,7 @@ const char *be_tech_name(int t) { return (t >= 0 && t < BE_T_COUNT) ? k_tech[t].
 const char *be_tech_desc(int t) { return (t >= 0 && t < BE_T_COUNT) ? k_tech[t].desc : ""; }
 int be_tech_cost(const be_game_t *g, int t)
 {
-    static const uint8_t pct[BE_DIFF_COUNT] = { 100, 115, 165 };
+    static const uint8_t pct[BE_DIFF_COUNT] = { 100, 115, 148 };
     return (t >= 0 && t < BE_T_COUNT) ? k_tech[t].cost * 7 * pct[clampi(g->ext5.diff, 0, BE_DIFF_COUNT - 1)] / 100 : 0;
 }
 const char *be_law_name(int l) { return (l >= 0 && l < BE_L_COUNT) ? k_law[l] : "?"; }
@@ -380,6 +380,7 @@ int be_army_cap(const be_game_t *g, int n)
 int be_military_strength(const be_game_t *g, int n)
 {
     int s = g->nation[n].army;
+    for (int k = 0; k < 2; k++) if (g->ext8.camp[k].state > BE_CAMP_ASK && g->ext8.camp[k].nation == n) s += g->ext8.camp[k].men / 2;       // away from home
     int pct = 100 + (ntech(g, n, BE_T_TACTICS) ? 25 : 0);
     if (n == BE_PLAYER) pct += title_skill(g, 2) / 2;
     pct = pct * house_pct(g, n, BE_HP_ARMY) / 100;
@@ -860,7 +861,7 @@ void echo_add(be_game_t *g, int kind, int a, int b, int min_years, int max_years
 }
 
 // the defenders of a city: its share of the army, walls and townsfolk, plus help from the rest of the realm
-static int32_t defenders(const be_game_t *g, int ci)
+int32_t defenders(const be_game_t *g, int ci)
 {
     const be_city_t *c = &g->city[ci];
     const be_nation_t *D = &g->nation[c->owner];
@@ -869,19 +870,20 @@ static int32_t defenders(const be_game_t *g, int ci)
     if (cities > 1) base += D->army / 6;   // reinforcements march in from the other cities
     return base;
 }
-static int attack_bonus(const be_game_t *g, int att)
+int attack_bonus(const be_game_t *g, int att)
 {
     return 100 + (ntech(g, att, BE_T_TACTICS) ? 25 : 0) + (att == BE_PLAYER ? title_skill(g, 2) / 2 : 0);
 }
-static int defend_bonus(const be_game_t *g, int def)
+int defend_bonus(const be_game_t *g, int def)
 {
     return 120 + (ntech(g, def, BE_T_TACTICS) ? 25 : 0) + (def == BE_PLAYER ? title_skill(g, 2) / 2 : 0)
            + (be_has_wonder(g, def, BE_W_FORTRESS) ? 48 : 0);
 }
+#define QUIET_MONTHS 6
 #define LUCK_PCT 10      // storms, ambushes, bad scouting: one attack in ten goes wrong whatever the odds
 
 // chance in percent that strength a beats d when both sides roll 50..150%, after the bad-luck chance
-static int win_chance(int64_t a, int64_t d)
+int win_chance(int64_t a, int64_t d)
 {
     if (a <= 0) return 0;
     if (d <= 0) d = 1;
@@ -892,7 +894,7 @@ static int win_chance(int64_t a, int64_t d)
     return win * (100 - LUCK_PCT) / (21 * 21);
 }
 
-static int nearest_city_of(const be_game_t *g, int n, int to)
+int nearest_city_of(const be_game_t *g, int n, int to)
 {
     int best = -1, bd = 1 << 30;
     for (int i = 0; i < BE_CITIES; i++) {
@@ -905,7 +907,7 @@ static int nearest_city_of(const be_game_t *g, int n, int to)
 }
 
 // remember a battle so the map can show the march and the fire
-static void battle_fx(be_game_t *g, int att, int ci, bool win)
+void battle_fx(be_game_t *g, int att, int ci, bool win)
 {
     int from = nearest_city_of(g, att, ci);
     g->ext.burn[ci] = (uint8_t)(win ? 5 : 2);
@@ -948,8 +950,7 @@ static bool battle(be_game_t *g, int att, int def, int ci, int pct)
         house_burnt(g, ci);
         // a conqueror is often sated for a while
         A->war_months += 8;
-        if (att == BE_PLAYER) echo_add(g, BE_E_REVOLT, ci, def, 2, 6);
-        else if (def != BE_PLAYER && be_city_wonder(g, ci) < 0 && rnd(g, 100) < 12) city_ruin(g, ci);      // they leave nothing standing
+        if (be_city_wonder(g, ci) < 0 && rnd(g, 100) < 12) city_ruin(g, ci);      // they leave nothing standing
     } else if (luck) {
         be_log(g, BE_LOG_WAR, "Storms break the %s attack on %s", A->name, c->name);
     } else {
@@ -1023,9 +1024,7 @@ static void diplomacy_step(be_game_t *g)
             if (att == BE_PLAYER) continue;   // the player chooses their own offensives
             if (def == BE_PLAYER && !chance(g, 400 + g->ext5.diff * 125)) continue;   // give the player time to react
             int ci = random_city_of(g, def);
-            if (ci >= 0 && battle(g, att, def, ci, 40) && def == BE_PLAYER && g->decision == BE_D_NONE && be_nation_cities(g, 0)) {
-                g->decision = BE_D_PEACE_OFFER; g->d_a = (uint8_t)att;   // a conqueror offers terms
-            }
+            if (ci >= 0) { if (def == BE_PLAYER) war_invade(g, att, ci); else battle(g, att, def, ci, 40); }
         }
     }
 }
@@ -1094,7 +1093,7 @@ static void random_event(be_game_t *g)
                                         BE_D_FESTIVAL, BE_D_FESTIVAL, BE_D_COLLAPSE, BE_D_ERA_RAID, BE_D_ERA_RAID,
                                         BE_D_EXPLORERS, BE_D_GOLD_RUSH, BE_D_ARTIST, BE_D_EXCHANGE, BE_D_TAX_REVOLT, BE_D_TAX_REVOLT,
                                         BE_D_WORKS, BE_D_WORKS,
-                                        BE_D_SETTLERS, BE_D_SETTLERS, BE_D_SETTLERS, BE_D_CIRCUS, BE_D_RELIC, BE_D_FLOOD, BE_D_SCHOOL,
+                                        BE_D_SETTLERS, BE_D_SETTLERS, BE_D_SETTLERS, BE_D_SETTLERS, BE_D_SETTLERS, BE_D_SETTLERS, BE_D_SETTLERS, BE_D_SETTLERS, BE_D_CIRCUS, BE_D_RELIC, BE_D_FLOOD, BE_D_SCHOOL,
                                         BE_D_FIRE, BE_D_BEAST, BE_D_HEIR, BE_D_BANKERS, BE_D_PILGRIMS };   // PEACE_OFFER and RACE come from rivals
         int d = pick[rnd(g, NELEM(pick))];
         switch (d) {
@@ -1487,6 +1486,7 @@ void realm_mood(be_game_t *g, int d)
 const char *be_decision_text(const be_game_t *g, char *buf, size_t n)
 {
     if (rival_text(g, buf, n) || age_text(g, buf, n) || peril_text(g, buf, n) || trip_text(g, buf, n) || house_text(g, buf, n)) return buf;
+    if (is_war_decision(g->decision)) { war_text(g, buf, n); return buf; }
     switch (g->decision) {
     case BE_D_DROUGHT: snprintf(buf, n, "Drought grips %s. The granaries are empty and farmers beg for help.", g->city[g->d_a].name); break;
     case BE_D_REFUGEES: snprintf(buf, n, "Refugees from %s arrive at %s asking for shelter.", g->nation[g->d_a].name, g->city[g->d_b].name); break;
@@ -1574,6 +1574,7 @@ const char *be_decision_option(const be_game_t *g, int opt)
     if (is_peril_decision(g->decision)) return peril_option(g, opt);
     if (is_trip_decision(g->decision)) return trip_option(g, opt);
     if (is_house_decision(g->decision)) return house_option(g, opt);
+    if (is_war_decision(g->decision)) return war_option(g, opt);
     if (g->decision == BE_D_ERA_RAID) return be_raid_option(g->era, opt);
     if (g->decision == BE_D_PLOT) return g->d_a < 4 ? be_plot_option(g->era, g->d_a, g->plot_flags, opt) : be_plot_end(g->era, g->d_a, g->plot_flags)->opt[opt ? 1 : 0];
     if (g->decision == BE_D_ECHO) return echo_option(g, opt);
@@ -1582,7 +1583,15 @@ const char *be_decision_option(const be_game_t *g, int opt)
     return o[d][opt ? 1 : 0];
 }
 
+static bool decide(be_game_t *g, int opt, const char **msg);
 bool be_act_decide(be_game_t *g, int opt, const char **msg)
+{
+    int was = g->decision;
+    if (!decide(g, opt, msg)) return false;
+    if (was != BE_D_ROUTE && g->decision == BE_D_NONE) g->ext8.quiet = (uint16_t)(g->months + QUIET_MONTHS);       // let them look at the world for a while
+    return true;
+}
+static bool decide(be_game_t *g, int opt, const char **msg)
 {
     be_nation_t *P = &g->nation[0];
     int a = g->d_a, b = g->d_b;
@@ -1608,6 +1617,11 @@ bool be_act_decide(be_game_t *g, int opt, const char **msg)
         g->decision = first ? BE_D_THRONE : BE_D_NONE;
         if (first) { g->d_a = 1; *msg = ""; }
         return true;
+    }
+    if (is_war_decision(g->decision)) {
+        int k = war_answer(g, opt, msg);
+        if (k == 1) g->decision = BE_D_NONE;
+        return k > 0;
     }
     if (is_rival_decision(g->decision) || is_age_decision(g->decision) || is_peril_decision(g->decision)) {
         if (!(is_rival_decision(g->decision) ? rival_decide : is_age_decision(g->decision) ? age_decide : peril_decide)(g, opt, msg)) return false;
@@ -1848,19 +1862,20 @@ bool be_act_decide(be_game_t *g, int opt, const char **msg)
             if (rnd(g, 100) < win) {
                 P->prestige = (uint16_t)clampi(P->prestige + 20, 0, 60000);
                 if (g->era == BE_ERA_DRAGONS) { P->fuel += 60; be_log(g, BE_LOG_GOOD, "Our knights drive off the dragon from %s", c->name); }
+                else if (g->era == BE_ERA_DEEP) { P->food += 90; be_log(g, BE_LOG_GOOD, "The kraken lets go of %s", c->name); }
                 else { P->gold += 60; be_log(g, BE_LOG_GOOD, "The pirates off %s are beaten: +60 gold", c->name); }
                 *msg = "Victory!";
             } else {
                 P->army -= P->army / 7;
                 int b = c->lvl[BE_B_MARKET] > 1 ? BE_B_MARKET : BE_B_FARM;
                 if (c->lvl[b] > 1) c->lvl[b]--;
-                be_log(g, BE_LOG_BAD, "%s burns: the %s is lost", c->name, k_bld[b]);
-                *msg = "Defeat. A building burned";
+                be_log(g, BE_LOG_BAD, g->era == BE_ERA_DEEP ? "A dome of %s breaks: the %s is lost" : "%s burns: the %s is lost", c->name, k_bld[b]);
+                *msg = "Defeat. A building is lost";
             }
         } else {
             int pay = P->gold < 80 ? (int)P->gold : 80;
             P->gold -= pay;
-            *msg = "They take the gold and leave";
+            *msg = g->era == BE_ERA_DEEP ? "It likes gold, and sinks away" : "They take the gold and leave";
         }
         break;
     }
@@ -2067,7 +2082,7 @@ static int found_colony(be_game_t *g, int site)
         c->owner = 0;
         c->site = (uint8_t)site;
         static const char *const nm[BE_ERA_COUNT][2] = { { "Selene Base", "Ares Station" }, { "Cloud Keep", "Aerie Hold" },
-                                                          { "Fort Haven", "Port Hope" }, { "Moonfall Base", "New Dawn" } };
+                                                          { "Fort Haven", "Port Hope" }, { "Moonfall Base", "New Dawn" }, { "Halfway Reef", "First Light" } };
         snprintf(c->name, BE_NAME, "%s", nm[g->era % BE_ERA_COUNT][site == BE_SITE_MOON ? 0 : 1]);
         c->lvl[BE_B_HABITAT] = 1; c->lvl[BE_B_OXYGEN] = 1; c->lvl[BE_B_ICE] = 1; c->lvl[BE_B_SOLAR] = 1;
         c->o2 = 80; c->water = 60; c->cfood = 0;
@@ -2510,15 +2525,20 @@ void be_step(be_game_t *g)
     for (int i = 0; i < BE_CITIES; i++) if (g->ext.burn[i]) g->ext.burn[i]--;
     for (int i = 0; i < BE_BATTLES; i++) if (g->ext.battle[i].months) g->ext.battle[i].months--;
     diplomacy_step(g);
-    echo_step(g);
+    war_step(g);
     works_step(g);
-    ages_step(g);
-    rivals_step(g);
     peril_step(g);
     trip_step(g);
+    // Not one question right after the other: what can wait does so. Armies, crises, journeys, crowns and promises do not wait.
+    bool hold = quiet(g) && g->decision == BE_D_NONE;
+    if (hold) g->decision = BE_D_HOLD;
+    echo_step(g);
+    ages_step(g);
+    rivals_step(g);
     random_event(g);
     story_step(g);
     tale_step(g);
+    if (hold) g->decision = BE_D_NONE;
     house_step(g);
     conquest_step(g);
     ends_step(g);
@@ -2659,7 +2679,9 @@ _Static_assert(V8_SIZE == 11020, "v8 saves were 11020 bytes: ext5 sits where the
 _Static_assert(V9_SIZE == 11148, "v9 saves were 11148 bytes: ext6 sits where their checksum was");
 #define V10_SIZE (offsetof(be_game_t, ext7) + sizeof(uint32_t))
 _Static_assert(V10_SIZE == 11236, "v10 saves were 11236 bytes: ext7 sits where their checksum was");
-_Static_assert(offsetof(be_game_t, checksum) == offsetof(be_game_t, ext7) + sizeof(be_ext7_t), "the checksum follows ext7");
+#define V11_SIZE (offsetof(be_game_t, ext8) + sizeof(uint32_t))
+_Static_assert(V11_SIZE == 11740, "v11 saves were 11740 bytes: ext8 sits where their checksum was");
+_Static_assert(offsetof(be_game_t, checksum) == offsetof(be_game_t, ext8) + sizeof(be_ext8_t), "the checksum follows ext8");
 
 // checks a save of n bytes whose checksum is its last 4 bytes, computed with those bytes zeroed
 static bool sum_ok(const uint8_t *buf, size_t n)
@@ -2682,6 +2704,7 @@ bool be_load(be_game_t *g, const uint8_t *buf, size_t n)
     if (magic != BE_MAGIC || size != n) return false;
     size_t keep;
     if (version == BE_SAVE_VERSION && n == sizeof(*g)) keep = sizeof(*g);
+    else if (version == 11 && n == V11_SIZE) keep = offsetof(be_game_t, ext8);
     else if (version == 10 && n == V10_SIZE) keep = offsetof(be_game_t, ext7);
     else if (version == 9 && n == V9_SIZE) keep = offsetof(be_game_t, ext6);
     else if (version == 8 && n == V8_SIZE) keep = offsetof(be_game_t, ext5);
@@ -2947,24 +2970,6 @@ const char *be_building_desc(int b)
     return b >= 0 && b < BE_B_COUNT ? d[b] : "";
 }
 
-bool be_act_attack(be_game_t *g, int ci, const char **msg)
-{
-    be_city_t *c = &g->city[ci];
-    if (!c->used || c->owner == 0 || c->site != BE_SITE_EARTH) { *msg = "Not a target"; return false; }
-    if (!((g->nation[0].war >> c->owner) & 1)) { *msg = "Not at war with them"; return false; }
-    if (g->nation[0].army < 50) { *msg = "Army too small"; return false; }
-    int32_t cost = be_attack_cost(g);
-    if (g->nation[0].gold < cost) { *msg = "No gold for supplies"; return false; }
-    g->nation[0].gold -= cost;
-    if (g->ext.attacks < 250) g->ext.attacks++;
-    for (int i = 0; i < BE_CITIES; i++)   // every offensive wears the people down
-        if (g->city[i].used && g->city[i].owner == BE_PLAYER)
-            g->city[i].happy = (uint8_t)clampi(g->city[i].happy - 2 - clampi(g->ext.attacks, 0, 8), 0, 100);
-    bool win = battle(g, 0, c->owner, ci, 50);
-    *msg = win ? "Victory! City taken" : "Our attack was repelled";
-    return true;
-}
-
 bool be_act_diplo(be_game_t *g, int n, int what, const char **msg)
 {
     if (n <= 0 || n >= BE_NATIONS || !g->nation[n].alive) { *msg = "No such nation"; return false; }
@@ -3091,6 +3096,9 @@ const char *be_advice(const be_game_t *g, bool *urgent)
         if (g->city[i].site != BE_SITE_EARTH && be_colony_months_of_o2(g, i) < 6) return "A colony is running out of air!";
         if (g->city[i].site == BE_SITE_EARTH && g->city[i].focus == BE_F_INDUSTRY) industry = true;
     }
+    static char camp[64];
+    const be_camp_t *in = be_camp(g, 1), *out = be_camp(g, 0);
+    if (in->state > BE_CAMP_ASK) { snprintf(camp, sizeof(camp), in->state == BE_CAMP_SIEGE ? "%s is under siege" : "An army marches on %s!", g->city[in->target].name); return camp; }
     if (food < 0 && g->nation[0].food < -food * 12) return "Food runs low: set a city to Farms";
     for (int n = 1; n < BE_NATIONS; n++)
         if (((g->nation[0].war >> n) & 1) && be_military_strength(g, n) > be_military_strength(g, 0))
@@ -3099,6 +3107,7 @@ const char *be_advice(const be_game_t *g, bool *urgent)
     for (int n = 1; n < BE_NATIONS; n++)
         if (be_aim_known(g, n) && be_aim_pct(g, n) >= 80 && !(g->ext5.join >> n & 1)) return "A rival is close to its goal: see Rivals";
     *urgent = false;
+    if (out->state > BE_CAMP_ASK) { snprintf(camp, sizeof(camp), out->state == BE_CAMP_SIEGE ? "Our siege of %s: %d more months" : "Our army marches on %s: %d months", g->city[out->target].name, out->left); return camp; }
     if (g->ext5.league && !g->ext5.league_war) return "A coalition stands against us: win one over";
     if (be_has_tech(g, BE_T_ROCKETRY) && !industry) return "Rockets need fuel: set a city to Industry";
     char l[40], h[8];

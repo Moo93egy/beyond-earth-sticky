@@ -7,7 +7,7 @@
 enum { RUIN = 1 << BE_TR_RUIN, WRECK = 1 << BE_TR_WRECK, LIGHT = 1 << BE_TR_LIGHT, MOON = 1 << BE_TR_MOON, MARS = 1 << BE_TR_MARS,
        ROCKS = 1 << BE_TR_ROCKS, ICE = 1 << BE_TR_ICE, SILENT = 1 << BE_TR_SILENT,
        LAND = RUIN | WRECK | LIGHT, FLIGHT = MOON | MARS, FAR = ROCKS | ICE | SILENT, OUT = FLIGHT | FAR };
-enum { ALL = 15, NO_DRAGON = 15 & ~(1 << BE_ERA_DRAGONS), DRAGON = 1 << BE_ERA_DRAGONS };
+enum { ALL = 31, NO_DRAGON = 31 & ~(1 << BE_ERA_DRAGONS), DRAGON = 1 << BE_ERA_DRAGONS };
 typedef enum { BOLD = 0, CAREFUL, CLEVER, KIND, STRONG, WAYS } way_t;
 typedef enum { W_NONE = 0, W_GOLD, W_SCI, W_METAL, W_FOOD, W_FUEL, W_SKILL, W_SECRET, W_FAME, W_MOOD, W_HEALTH, W_ARMY, W_SHIP, W_FRIENDS, W_BOX, W_ROCKET } win_t;
 typedef enum { L_NONE = 0, L_HURT, L_DEADLY, L_GOLD, L_CARGO, L_LOST } lose_t;
@@ -212,7 +212,8 @@ const char *be_trip_name(int era, int kind)
 {
     static const char *const land[4] = { "", "The ruins", "The wreck", "The strange light" };
     static const char *const far[BE_ERA_COUNT][3] = { { "The asteroid field", "The ice moon", "The silent ship" }, { "The floating rocks", "The frozen lake above", "The sleeping giant" },
-                                                      { "The iron reefs", "The white sea", "The black ship" }, { "The broken ring", "The ice moon", "The last station" } };
+                                                      { "The iron reefs", "The white sea", "The black ship" }, { "The broken ring", "The ice moon", "The last station" },
+                                                      { "The drifting rocks", "The ice above", "The black ark" } };
     if (kind >= BE_TR_RUIN && kind <= BE_TR_LIGHT) return land[kind];
     if (kind >= BE_TR_ROCKS && kind <= BE_TR_SILENT) return far[era % BE_ERA_COUNT][kind - BE_TR_ROCKS];
     return kind == BE_TR_MOON || kind == BE_TR_MARS ? "The flight" : "";
@@ -581,7 +582,7 @@ void trip_step(be_game_t *g)
     }
     if (g->decision != BE_D_NONE || g->ext.ended == 1 || be_nation_cities(g, 0) == 0) return;
     if (!T->place_due) { T->place_due = (uint16_t)(g->months + 10 + rnd(g, 12)); return; }
-    if (g->months >= T->place_due) new_place(g);
+    if (g->months >= T->place_due && !quiet(g)) new_place(g);
 }
 
 /* ------------------------------------------------------------------ */
@@ -591,6 +592,7 @@ bool is_trip_decision(int d) { return d == BE_D_PLACE || d == BE_D_LOAD || d == 
 int be_decision_options(const be_game_t *g)
 {
     if (is_house_decision(g->decision)) return house_options(g);
+    if (is_war_decision(g->decision)) return war_options(g);
     if (g->decision == BE_D_TRIP) return at_end(&g->ext6) ? 2 : 3;
     if (g->decision == BE_D_LOAD) return 3;
     if (g->decision == BE_D_PLACE) { int16_t p[2]; return 1 + be_trip_people(g, g->ext6.place[g->d_a % BE_PLACES].kind, p, 2); }
@@ -654,6 +656,7 @@ void be_decision_hint(const be_game_t *g, int opt, char *buf, size_t n)
     const be_ext6_t *T = &g->ext6;
     buf[0] = 0;
     if (is_house_decision(g->decision)) { house_hint(g, opt, buf, n); return; }
+    if (is_war_decision(g->decision)) { war_hint(g, opt, buf, n); return; }
     if (g->decision == BE_D_LOAD) { snprintf(buf, n, opt == 0 ? "60 more supplies" : opt == 1 ? "All goes a little better on the way" : "4 more people"); return; }
     if (g->decision == BE_D_PLACE) {
         int16_t p[2];

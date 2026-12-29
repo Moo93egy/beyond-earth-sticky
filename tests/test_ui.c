@@ -142,7 +142,7 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
     st_nav.depth = 0;
     be_init_world(&st_game, seed, era, (int)(seed % BE_MAPK_COUNT), 0);
     if (months < 500) be_set_difficulty(&st_game, era % 2 ? BE_DIFF_HARD : BE_DIFF_FAIR);        // the long ones stay calm: they shall reach Mars
-    static const uint8_t tw[4][2] = { { BE_TW_VOLCANO, BE_TW_ROADS }, { BE_TW_STARS, BE_TW_UNDYING }, { BE_TW_MOONS, BE_TW_VOLCANO }, { BE_TW_RUINS, BE_TW_BROTHERS } };
+    static const uint8_t tw[BE_ERA_COUNT][2] = { { BE_TW_VOLCANO, BE_TW_ROADS }, { BE_TW_STARS, BE_TW_UNDYING }, { BE_TW_MOONS, BE_TW_VOLCANO }, { BE_TW_RUINS, BE_TW_BROTHERS }, { BE_TW_VOLCANO, BE_TW_STARS } };
     if (months < 500) be_set_twists(&st_game, tw[era][0], tw[era][1]);
     play(months, months > 500);
     if (st_game.game_over) printf("  (world %d fell in %d)\n", era, st_game.year);
@@ -179,7 +179,7 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
         { MV_RESEARCH, "research" }, { MV_LAWS, "laws" }, { MV_FAMILIES, "families" }, { MV_HEROES, "heroes" }, { MV_SETTINGS, "settings" },
         { MV_WAYS, "ways" }, { MV_HELP, "help" }, { MV_RUNS, "runs" }, { MV_CONFIRM_NEW, "new" } };
     for (size_t k = 0; k < sizeof(more) / sizeof(more[0]); k++) { open_screen(more[k].scr, 0); all_pages(N(more[k].name)); }
-    for (int k = 0; k < 3; k++) { open_screen(MV_MORE, k); snprintf(t, sizeof(t), "e%d-more%d", era, k); all_pages(t); }
+    for (int k = 0; k < 4; k++) { open_screen(MV_MORE, k); CHECK(view()->n_rows <= 5 && (k == 1 || view()->n_rows <= 4)); snprintf(t, sizeof(t), "e%d-more%d", era, k); all_pages(t); }
     {                                                    // danger: every plan, known and secret, every crisis, the coalition
         be_ext5_t keep = st_game.ext5;
         be_ext5_t *X = &st_game.ext5;
@@ -271,6 +271,35 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
         for (int i = 0, k = 0; i < BE_CITIES && k < 12; i++) if (st_game.city[i].used && st_game.city[i].site == BE_SITE_EARTH) for (int q = 0; q < 2; q++, k++)
             H->scar[k] = (be_scar_t){ (uint8_t)(1 + k % 4), (uint8_t)(st_game.city[i].x + (q ? 2 : -2) + 1), (uint8_t)(st_game.city[i].y + (q ? 1 : -1)), 0, 1990 };
         H->smoke = 1; shot(N("map-scars"));
+        st_game = *back; free(back);
+    }
+    {                                                    // war: the questions, and armies and sieges on the map
+        be_game_t *back = malloc(sizeof(be_game_t));
+        *back = st_game;
+        be_ext8_t *W = &st_game.ext8;
+        int mine = -1, theirs = -1;
+        for (int i = 0; i < BE_CITIES; i++) if (st_game.city[i].used && st_game.city[i].site == BE_SITE_EARTH) { if (st_game.city[i].owner == BE_PLAYER) mine = i; else theirs = i; }
+        if (mine >= 0 && theirs >= 0) {
+            int n = st_game.city[theirs].owner;
+            const char *m;
+            st_game.nation[0].war |= 1 << n; st_game.nation[n].war |= 1; st_game.nation[0].army = 5000; rich(); st_game.decision = 0; st_game.ext.ended = 2; st_game.game_over = 0;
+            memset(W->camp, 0, sizeof(W->camp));
+            for (int k = 1; k < BE_NATIONS; k++) snprintf(W->general[k], sizeof(W->general[k]), "Rhiannona");
+            open_screen(MV_CITY_MENU, theirs); all_pages(N("orders-war"));
+            touch_text("March on this city!"); touch_text("March on this city!");       // a second tap, and the first question is there
+            CHECK(st_game.decision == BE_D_ROUTE && view()->screen == MV_DECISION); shot(N("war-route")); check_targets(t);
+            CHECK(be_act_decide(&st_game, 1, &m) && st_game.decision == 0);
+            open_screen(MV_CITY_MENU, theirs); all_pages(N("orders-march"));
+            W->camp[0].left = 2; W->camp[1] = (be_camp_t){ .state = BE_CAMP_MARCH, .nation = (uint8_t)n, .target = (uint8_t)mine, .from = (uint8_t)theirs, .owner = 0, .left = 1, .total = 3, .men = 900 };
+            st_nav.depth = 0; st_nav.sel[0] = -1; shot(N("map-march")); check_targets(t); st_nav.sel[0] = (int16_t)mine; shot(N("map-march-picked")); st_nav.sel[0] = -1;
+            open_screen(MV_REALM, 0); shot(N("goal-march")); st_nav.depth = 0;
+            W->camp[0].state = W->camp[1].state = BE_CAMP_SIEGE; shot(N("map-siege")); open_screen(MV_REALM, 0); shot(N("goal-siege")); open_screen(MV_CITY_MENU, theirs); all_pages(N("orders-siege")); st_nav.depth = 0;
+            W->camp[0].state = W->camp[1].state = BE_CAMP_THERE;
+            st_game.d_a = (uint8_t)theirs; st_game.d_b = (uint8_t)n; st_game.decision = BE_D_BATTLE;
+            for (int k = 0; k < 3; k++) { W->camp[0].stance = (uint8_t)k; snprintf(t, sizeof(t), "e%d-war-battle%d", era, k); shot(t); check_targets(t); }
+            st_game.decision = BE_D_CITY; shot(N("war-city")); check_targets(t);
+            st_game.decision = BE_D_DEFEND; st_game.d_a = (uint8_t)mine; shot(N("war-defend")); check_targets(t);
+        }
         st_game = *back; free(back);
     }
     for (int d = 1; d < BE_D_RUMOUR; d++)
@@ -489,8 +518,8 @@ static void every_screen(int from, int to)               // the eras from .. to 
 {
     s_launched = true;
     const char *dir = s_dir;
-    /* every screen of all four eras, young and old worlds */
-    for (int era = from; era < to; era++) { s_dir = era < 2 ? dir : NULL; walk(era, 5 + (uint32_t)era * 7, 700); }
+    /* every screen of all eras, young and old worlds */
+    for (int era = from; era < to; era++) { s_dir = era < 2 || era == BE_ERA_DEEP ? dir : NULL; walk(era, 5 + (uint32_t)era * 7, 700); }
     s_dir = NULL;
     for (int era = from; era < to; era++) { walk(era, 105 + (uint32_t)era, 120); walk(era, 205 + (uint32_t)era, 1500); }
     s_dir = dir;
@@ -533,7 +562,7 @@ static void random_player(void)
     CHECK(seen > 15 && screens[MV_DEAL] + screens[MV_RIVAL] + screens[MV_REALM] > 0);
 }
 
-// what: play, screens, screens0 .. screens3 (one era), random; then a directory for the pictures
+// what: play, screens, screens0 .. screens4 (one era), random; then a directory for the pictures
 int main(int argc, char **argv)
 {
     const char *what = argc > 1 ? argv[1] : "play";

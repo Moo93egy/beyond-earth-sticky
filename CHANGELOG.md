@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0
+
+The new parts as one game, looked at again as a whole. War, a fifth era, and fewer questions. War comes to older worlds too.
+
+- War in three choices. Which way do you march, straight or the long way round? What is the plan in front of the city: storm
+  it, come from behind or lay siege? Each answer shows its chance. And what becomes of the city: keep it, plunder it or give
+  it back for peace. The map shows armies on their way and tents around a besieged city.
+- When rivals march on you, you see them coming. Meet them in the open, shut the gates or pay them.
+- Generals: each rival has one, careful, bold or clever, and it shows in how they wait for you. Your best soldier leads
+  yours, learns, gets scars, and can fall. Six new tales tell of them.
+- A fifth era, Under the Sea: domes on the sea floor, a kraken, whales, and a way up to dry land. With its own story, five
+  tales, eight great works, words, map, towns and pictures.
+- Fewer questions: after an answer the world is quiet for half a year, unless there is war, a crisis, a journey or a
+  promise. A decade asks about as often as in 0.3.0, and seldom twice in a short time.
+- More has four rows again: Your people (with Your house), This world, History and fame, The game.
+- Hard is harder than in 0.5.0, and its sciences cost a little less.
+
 ## 0.5.0 (test version)
 
 A house of your own, and a world that remembers. Rulers, promises and tales come to older worlds too; twists need a new one.

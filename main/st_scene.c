@@ -81,6 +81,15 @@ static void tree(int x, int y, bool pine)
     ink(x, y - 2, 0); ink(x, y - 1, 0); ink(x, y, 0);
 }
 
+static void kelp(int x, int y, int tall)
+{
+    for (int j = 0; j < tall; j++) {
+        int w = ((j / 3) & 3) == 1 ? 1 : ((j / 3) & 3) == 3 ? -1 : 0;
+        ink(x + w, y - j, 0); ink(x + w + 1, y - j, 0);
+        if (j % 4 == 2) for (int i = 2; i < 5; i++) ink(j & 4 ? x + w + i : x + w + 1 - i, y - j - i / 3, 0);
+    }
+}
+
 #define LAND_BIT 128         // in s_shore, the rest is the distance to the shore
 // Land and sea never change in a world, so this slow part is done once for it.
 static void shore(const be_game_t *g)
@@ -220,10 +229,11 @@ static void roads(const be_game_t *g)
 static void base_map(const be_game_t *g)
 {
     enum { T = ST_MAP_TILE };
+    bool deep = g->era == BE_ERA_DEEP;                   // the sea is the abyss, and the land is the floor on which people live
     for (int y = 0; y < ST_MAP_H; y++)
         for (int x = 0; x < ST_MAP_W; x++) {
             int i = y * ST_MAP_W + x, d = s_shore[i] & (LAND_BIT - 1), v;
-            if (!(s_shore[i] & LAND_BIT)) v = d <= 2 ? 0 : d == 8 || d == 15 ? 60 : d < 24 ? 235 : 205;      // coast line and waves around it
+            if (!(s_shore[i] & LAND_BIT)) v = d <= 2 ? 0 : d == 8 || d == 15 ? 60 : deep ? d < 24 ? 170 : 120 : d < 24 ? 235 : 205;      // coast line and waves around it
             else {
                 int o = s_own[y / T][x / T];
                 v = o == 0 || d < 3 ? 255 : o < 0 ? 240 : 214;                                // our land is white paper
@@ -252,6 +262,8 @@ static void base_map(const be_game_t *g)
             if (t == BE_TER_HILL) {
                 peak(cx + 5 + jx, cy + 6 + jy, 14, 10, false);
                 peak(cx - 3 + jx, cy + 8 + jy, 18, 15 + (int)(h >> 8 & 3), true);
+            } else if (t == BE_TER_FOREST && deep) {
+                for (int k = 0; k < 3; k++) kelp(cx - 6 + k * 6, cy + (k == 1 ? 9 : 5) + jy, 11 + (int)(h >> (8 + k * 3) & 5));
             } else if (t == BE_TER_FOREST) {
                 for (int k = 0; k < 3; k++) tree(cx - 6 + k * 6 + (int)(h >> (8 + k * 3) & 1), cy + (k == 1 ? 8 : 3) + jy, (h >> 20) % 3 == 0);
             } else if (t == BE_TER_DESERT) {
@@ -301,13 +313,22 @@ static void swords(int x, int y)
     st_line(x + 6, y + 2, x + 2, y + 6, 2, ST_BLACK);
 }
 
+// soldiers under a flag with the sign of their nation
+static void army(int x, int y, int nation)
+{
+    st_round(x - 15, y - 21, 30, 34, 6, ST_WHITE);
+    for (int k = -1; k <= 1; k++) { st_disc(x + k * 9, y + 2, 3, ST_BLACK); st_fill(x + k * 9 - 3, y + 5, 7, 6, ST_BLACK); }
+    st_fill(x - 1, y - 20, 2, 20, ST_BLACK);
+    st_scene_marker(x + 6, y - 12, 4, nation);
+}
+
 void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
 {
     uint8_t *px = st_canvas_pixels();
     uint32_t id = 2166136261u ^ g->map_seed ^ (uint32_t)g->map_kind << 8, world;
     id = (id ^ (uint32_t)(g->ext4.sea + 64)) * 16777619u;        // the sea can rise, and then the coast is another
     world = id | 1u;
-    id = (id ^ (g->ext4.age == BE_AGE_WINTER)) * 16777619u;
+    id = (id ^ (uint32_t)((g->ext4.age == BE_AGE_WINTER) + g->era * 2)) * 16777619u;
     for (int i = 0; i < BE_CITIES; i++) {
         const be_city_t *c = &g->city[i];
         id = (id ^ (c->used && c->site == BE_SITE_EARTH ? (uint32_t)(1 + c->owner + c->x * 4 + c->y * 128) : 0)) * 16777619u;
@@ -323,11 +344,21 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
     for (int k = 0; k < (g->ext4.age == BE_AGE_TRADE ? 3 : 1); k++) {
         int sx = (int)((ms / 1310 * 23 + (uint32_t)k * 70) % (ST_MAP_W + 60)) - 30, sy = ST_MAP_H - 14;
         if (sx <= 14 || sx >= ST_MAP_W - 14) continue;
+        if (g->era == BE_ERA_DEEP) {                     // or a whale
+            for (int e = 1; e >= 0; e--) {
+                int c = e ? ST_WHITE : ST_BLACK;
+                st_round(x + sx - 12 - e, y + sy - 9 - e, 21 + e * 2, 11 + e * 2, 5 + e, c);
+                st_triangle(x + sx - 8, y + sy - 6 + e * 2, x + sx - 8, y + sy + e, x + sx - 14 - e, y + sy - 11 - e, c);
+            }
+            st_disc(x + sx + 4, y + sy - 5, 1, ST_WHITE); st_fill(x + sx - 4, y + sy - 1, 11, 2, ST_WHITE);
+            continue;
+        }
         st_fill(x + sx - 14, y + sy - 14, 28, 22, 225);
         st_fill(x + sx - 9, y + sy, 18, 2, 0); st_fill(x + sx - 7, y + sy + 2, 14, 2, 0);
         st_line(x + sx, y + sy - 12, x + sx, y + sy, 1, 0);
         st_triangle(x + sx + 2, y + sy - 12, x + sx + 2, y + sy - 2, x + sx + 9, y + sy - 2, 0);
     }
+    int army_at[2][2] = { { -1, 0 }, { -1, 0 } };
     // Moon and Mars, once somebody of ours lives there
     for (int i = 0; i < BE_CITIES; i++) {
         if (!g->city[i].used || g->city[i].site == BE_SITE_EARTH) continue;
@@ -352,6 +383,18 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
         }
         for (int s = 0; s <= 20; s++) st_disc(x + x0 + (x1 - x0) * s / 20, y + y0 + (y1 - y0) * s / 20, 2, ST_BLACK);
     }
+    // an army on its way, ours or theirs: a dotted road, and the flag where they are now
+    for (int k = 0; k < 2; k++) {
+        const be_camp_t *C = be_camp(g, k);
+        if (C->state != BE_CAMP_MARCH && C->state != BE_CAMP_THERE) continue;
+        if (!g->city[C->from].used || !g->city[C->target].used) continue;
+        int x0, y0, x1, y1;
+        st_scene_map_city(g, C->from, &x0, &y0);
+        st_scene_map_city(g, C->target, &x1, &y1);
+        for (int s = 1; s < 16; s++) { int ax = x + x0 + (x1 - x0) * s / 16, ay = y + y0 + (y1 - y0) * s / 16; st_disc(ax, ay, 4, ST_WHITE); st_disc(ax, ay, 2, ST_BLACK); }
+        army_at[k][0] = x0 + (x1 - x0) * p_max((C->total - C->left) * 8 / p_max(C->total, 1), 2) / 10;
+        army_at[k][1] = y0 + (y1 - y0) * p_max((C->total - C->left) * 8 / p_max(C->total, 1), 2) / 10;
+    }
     // the way of somebody who looks at a strange place, and the places
     if (g->ext6.trip && g->ext6.trip <= BE_TR_LIGHT && g->ext6.place[g->ext6.slot % BE_PLACES].kind && g->city[g->ext6.city % BE_CITIES].used) {
         const be_place_t *p = &g->ext6.place[g->ext6.slot % BE_PLACES];
@@ -361,7 +404,7 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
     }
     for (int k = 0; k < BE_PLACES; k++) if (g->ext6.place[k].kind) st_art_place(x + g->ext6.place[k].x * ST_MAP_TILE + 9, y + g->ext6.place[k].y * ST_MAP_TILE + 9, g->ext6.place[k].kind);
     // cities, then their names: the picked one first, ours, the others; a name that finds no room is left out
-    area_t taken[BE_CITIES * 2 + 1 + BE_PLACES];
+    area_t taken[BE_CITIES * 2 + 3 + BE_PLACES];
     int n = 0;
     for (int k = 0; k < BE_PLACES; k++) if (g->ext6.place[k].kind) taken[n++] = (area_t){ g->ext6.place[k].x * ST_MAP_TILE - 6, g->ext6.place[k].y * ST_MAP_TILE - 6, 30, 30 };
     for (int i = 0; i < BE_CITIES; i++) {
@@ -390,6 +433,25 @@ void st_scene_map(int x, int y, const be_game_t *g, int sel, uint32_t ms)
         int cx, cy;
         st_scene_map_city(g, b->to, &cx, &cy);
         swords(x + p_clamp(cx + 17, 10, ST_MAP_W - 10), y + p_clamp(cy - 12, 10, ST_MAP_H - 10));
+    }
+    for (int k = 0; k < 2; k++) {
+        const be_camp_t *C = be_camp(g, k);
+        if (army_at[k][0] >= 0) {
+            int ax = p_clamp(army_at[k][0], 16, ST_MAP_W - 16), ay = p_clamp(army_at[k][1], 22, ST_MAP_H - 14);
+            army(x + ax, y + ay, C->nation);
+            taken[n++] = (area_t){ ax - 15, ay - 21, 30, 34 };
+        } else if (C->state == BE_CAMP_SIEGE && g->city[C->target].used) {
+            int cx, cy;
+            st_scene_map_city(g, C->target, &cx, &cy);
+            for (int t = 0; t < 6; t++) {                // tents all around the walls
+                static const int8_t at[6][2] = { { -23, -6 }, { 23, -6 }, { -15, 14 }, { 15, 14 }, { -13, -20 }, { 13, -20 } };
+                int tx = x + p_clamp(cx + at[t][0], 9, ST_MAP_W - 9), ty = y + p_clamp(cy + at[t][1], 9, ST_MAP_H - 9);
+                st_triangle(tx - 9, ty + 7, tx + 9, ty + 7, tx, ty - 8, ST_WHITE);
+                st_triangle(tx - 7, ty + 5, tx + 7, ty + 5, tx, ty - 6, ST_BLACK);
+                if (C->nation) st_triangle(tx - 3, ty + 4, tx + 3, ty + 4, tx, ty - 2, ST_WHITE);
+            }
+            taken[n++] = (area_t){ cx - 31, cy - 28, 62, 50 };
+        }
     }
     if (g->ext4.age) {                                   // the age, in a corner without cities
         char t[2][40];

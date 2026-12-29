@@ -150,7 +150,7 @@ void scene_colony(uint16_t *buf, const be_game_t *g, int ci, int focus, uint32_t
     const be_city_t *c = &g->city[ci];
     s_ms = ms;
     s_mars = c->site == BE_SITE_MARS;
-    s_kind = g->era == BE_ERA_DRAGONS ? ISLE : g->era == BE_ERA_SAIL ? SEA : SPACE;
+    s_kind = g->era == BE_ERA_DRAGONS ? ISLE : g->era == BE_ERA_SAIL || g->era == BE_ERA_DEEP ? SEA : SPACE;
     int phase = scene_phase(ms, 120);
     s_night = p_night(phase);
     p_ox = cam; p_top = 0;

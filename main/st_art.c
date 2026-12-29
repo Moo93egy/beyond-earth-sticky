@@ -139,6 +139,7 @@ static void town(float x, float y, float k, int era, int wall, int lit)
             if (i & 1) SHAPE(wall, { at - 3 * k, y - h }, { at + w / 2, y - h - 26 * k }, { at + w + 3 * k, y - h });
             else for (int j = 0; j < 3; j++) box(at + (float)j * 5.6f * k, y - h - 5 * k, 3.8f * k, 6 * k, wall);
         } else if (era == BE_ERA_SAIL) { h *= 0.75f; house(at, y, w, h, wall, -1); if (i == 5) { box(at + 5 * k, y - h - 34 * k, 5 * k, 30 * k, wall); SHAPE(wall, { at + 2 * k, y - h - 32 * k }, { at + 7.5f * k, y - h - 54 * k }, { at + 13 * k, y - h - 32 * k }); } }
+        else if (era == BE_ERA_DEEP) { h *= 0.62f; if (i & 1) { disc(at + w / 2, y - h, w * 0.72f, wall); box(at + w * 0.2f, y - h, w * 0.6f, h, wall); } else { oval(at + w / 2, y, w * 0.75f, h, wall); } }
         else if (era == BE_ERA_FALL) SHAPE(wall, { at, y }, { at, y - h }, { at + w * 0.3f, y - h * 0.86f }, { at + w * 0.5f, y - h * 1.05f }, { at + w * 0.8f, y - h * 0.7f }, { at + w, y - h * 0.78f }, { at + w, y });
         else { box(at, y - h, w, h, wall); if (i & 1) box(at + 6 * k, y - h - 14 * k, 2.5f * k, 15 * k, wall); }
         if (lit >= 0) for (float j = 10 * k; j < h - 5 * k; j += 11 * k) for (int c = 0; c < 2; c++) if (dice(i * 3 + c, (int)(j / k)) < 0.6f) box(at + (3 + (float)c * 6) * k, y - j, 3 * k, 4.5f * k, lit);
@@ -345,12 +346,28 @@ static void scene(int pic, int era)
         disc(c - 16, 198, 7, WH); disc(c + 16, 198, 7, WH);
         break;
     case ST_PIC_FLIGHT:
+        if (era == BE_ERA_DEEP) {                        // out of the dark, up into the light
+            sky(DK); SHAPE(MD, { c - 20, 0 }, { c + 50, 0 }, { c + 110, H }, { c - 80, H }); SHAPE(WH, { c, 0 }, { c + 30, 0 }, { c + 62, H }, { c - 34, H });
+            for (int i = 0; i < 18; i++) ring(c - 62 + dice(i, 3) * 150, 150 + dice(i, 5) * 74, 3 + dice(i, 7) * 6, 2, K);
+            box(c + 2, 60, 24, 78, K); disc(c + 14, 60, 12, K); disc(c + 14, 72, 6.5f, WH); disc(c + 14, 96, 4.5f, WH); SHAPE(K, { c + 2, 112 }, { c - 14, 146 }, { c + 42, 146 }, { c + 26, 112 });
+            for (int i = 0; i < 5; i++) { float x = c - 96 + dice(i, 11) * 50, y = 40 + (float)i * 34; oval(x, y, 10, 4, WH); SHAPE(WH, { x - 8, y }, { x - 16, y - 5 }, { x - 16, y + 5 }); }
+            break;
+        }
         if (era == BE_ERA_SAIL) { sky(LT); sun(c + 60, 74, 30, 18, WH); sea(158, WH, K); ship(c - 4, 172, 1.15f, K, WH); break; }
         if (era == BE_ERA_DRAGONS) { sky(WH); disc(c, 84, 74, LT); hills(178, 26, 5, MD); hills(204, 10, 2, K); dragon(c, 104, 1.15f, K); person(c + 2, 96, 24, K); break; }
         sky(K); stars(34, 150); moon(c + 78, 46, 24, K); SHAPE(MD, { c - 30, 138 }, { c - 42, H }, { c + 2, H }, { c - 12, 138 }); SHAPE(WH, { c - 27, 138 }, { c - 33, 212 }, { c - 9, 212 }, { c - 14, 138 });
         rocket(c - 21, 136, 1.1f, WH, K); smoke(c - 21, 222, 22, 5, -24, -3, WH); smoke(c - 21, 222, 22, 5, 24, -3, WH);
         break;
     case ST_PIC_RAID:
+        if (era == BE_ERA_DEEP) {                        // the kraken holds a dome
+            sky(K); stars(14, 200); oval(c, 214, 86, 62, WH); town(c, 210, 0.75f, era, K, WH); box(0, 210, W, 18, DK);
+            oval(c + 4, 70, 40, 50, MD); disc(c - 12, 88, 9, WH); disc(c + 20, 88, 9, WH); disc(c - 11, 90, 4, K); disc(c + 19, 90, 4, K);
+            for (int i = 0; i < 6; i++) {
+                float px = c - 26 + (float)i * 12, py = 110;
+                for (int k = 1; k <= 16; k++) { float u = (float)k / 16, x = c - 26 + (float)i * 12 + ((float)i - 2.5f) * 34 * u + wave(k * 16 + i * 40) * 8 * u, y = 110 + u * 88; bar(px, py, x, y, 12 - u * 8, MD); if (k % 3 == 1) disc(x, y, 2.6f - u, WH); px = x; py = y; }
+            }
+            break;
+        }
         if (era == BE_ERA_DRAGONS) { sky(MD); hills(196, 6, 2, K); town(c - 20, 200, 0.75f, era, K, WH); flame(c - 70, 176, 52, K, WH); flame(c + 26, 172, 40, K, WH); dragon(c + 6, 92, 1.05f, K); SHAPE(WH, { c + 92, 74 }, { c + 125, 96 }, { c + 125, 126 }, { c + 108, 104 }); break; }
         if (era == BE_ERA_SAIL) { sky(K); moon(c + 74, 44, 26, K); stars(16, 90); sea(166, DK, WH); ship(c - 14, 178, 1.1f, WH, DK); disc(c - 14, 104, 9, WH); disc(c - 18, 103, 2.6f, K); disc(c - 10, 103, 2.6f, K); box(c - 18, 110, 8, 3, K); break; }
         if (era == BE_ERA_FALL) { sky(LT); disc(c + 60, 56, 30, WH); hills(170, 8, 1, MD); town(c, 184, 1.3f, era, K, -1); box(0, 184, W, 50, K); SHAPE(WH, { c - 24, 214 }, { c - 24, 164 }, { c, 146 }, { c + 24, 164 }, { c + 24, 214 }); SHAPE(K, { c - 17, 214 }, { c - 17, 168 }, { c, 155 }, { c + 17, 168 }, { c + 17, 214 }); disc(c - 5, 186, 2.4f, WH); disc(c + 5, 186, 2.4f, WH); break; }
@@ -554,6 +571,25 @@ static void scene(int pic, int era)
         hills(196, 7, 4, DK); for (int i = 0; i < 7; i++) if (i != 3) { float x = c - 105 + (float)i * 35; SHAPE(K, { x - 17, 212 }, { x, 124 + dice(i, 91) * 26 }, { x + 17, 212 }); } box(0, 210, W, 20, K);
         person(c, 214, 40, WH);
         break;
+    case ST_PIC_MARCH:                                   // a long line of soldiers winds towards the hills
+        sky(LT); sun(c + 64, 60, 26, 16, WH); hills(128, 22, 3, MD); hills(156, 10, 6, WH); box(0, 168, W, 60, WH);
+        SHAPE(LT, { c - 100, H }, { c + 10, 166 }, { c + 30, 166 }, { c + 40, H });
+        for (int i = 7; i >= 0; i--) { float u = (float)i / 7, x = c + 24 - u * u * 96, y = 172 + u * 46, h = 16 + u * 44; person(x, y, h, K); bar(x + h * 0.22f, y - h * 0.2f, x + h * 0.3f, y - h * 1.35f, 1 + u * 2, K); }
+        bar(c - 30, 218, c - 30, 92, 4, K); SHAPE(K, { c - 28, 92 }, { c + 34, 100 }, { c + 22, 114 }, { c + 34, 130 }, { c - 28, 126 }); disc(c - 8, 110, 7, WH);
+        break;
+    case ST_PIC_SIEGE:                                   // tents in front of a wall
+        sky(DK); stars(18, 60); moon(c + 78, 38, 18, DK); town(c, 118, 0.7f, era, K, WH);
+        box(c - 96, 112, 192, 48, MD); for (int i = 0; i < 9; i++) box(c - 96 + (float)i * 22.5f, 102, 13, 12, MD); box(c - 14, 126, 28, 34, K);
+        box(0, 158, W, 70, WH);
+        for (int i = 0; i < 5; i++) { float x = c - 92 + (float)i * 46, y = i & 1 ? 184 : 200; SHAPE(K, { x - 24, y }, { x, y - 36 }, { x + 24, y }); SHAPE(WH, { x - 5, y }, { x, y - 18 }, { x + 5, y }); bar(x, y - 34, x, y - 48, 2, K); SHAPE(K, { x, y - 48 }, { x + 12, y - 44 }, { x, y - 40 }); }
+        flame(c - 22, 216, 22, K, WH); flame(c + 70, 214, 18, K, WH);
+        break;
+    case ST_PIC_CONQUEST:                                // a new flag over the roofs
+        sky(LT); smoke(c - 70, 120, 14, 5, 4, -16, MD); hills(150, 10, 4, MD); town(c - 34, 198, 0.8f, era, DK, -1); town(c + 70, 198, 0.6f, era, DK, -1);
+        box(0, 196, W, 32, K); box(c + 6, 84, 34, 114, K); for (int i = 0; i < 3; i++) box(c + 2 + (float)i * 15, 74, 11, 12, K); box(c + 18, 110, 9, 18, WH);
+        bar(c + 23, 78, c + 23, 14, 4, K); SHAPE(K, { c + 25, 14 }, { c + 86, 22 }, { c + 72, 36 }, { c + 86, 54 }, { c + 25, 48 }); disc(c + 48, 33, 8, WH);
+        person(c - 66, 220, 34, WH); person(c - 46, 220, 28, WH); person(c + 78, 220, 32, WH);
+        break;
     case ST_PIC_CAMP:
         sky(K); stars(34, 110); moon(c + 82, 40, 20, K); hills(150, 22, 6, DK); hills(196, 5, 1, K);
         SHAPE(WH, { c - 102, 196 }, { c - 62, 112 }, { c - 22, 196 }); SHAPE(MD, { c - 62, 112 }, { c - 22, 196 }, { c - 40, 196 }); SHAPE(K, { c - 74, 196 }, { c - 62, 140 }, { c - 50, 196 });
@@ -743,6 +779,8 @@ void st_art_ruler(int x, int y, int size, const be_game_t *g, int n)
         if (trait == 0) { SHAPE(K, { 20, 46 }, { 22, 22 }, { 50, 6 }, { 78, 22 }, { 80, 46 }, { 70, 34 }, { 54, 34 }, { 52, 60 }, { 48, 60 }, { 46, 34 }, { 30, 34 }); SHAPE(MD, { 24, 38 }, { 26, 24 }, { 50, 10 }, { 74, 24 }, { 76, 38 }, { 70, 30 }, { 30, 30 }); SHAPE(WH, { 20, 26 }, { 6, 4 }, { 26, 18 }); SHAPE(WH, { 80, 26 }, { 94, 4 }, { 74, 18 }); }
         else if (trait == 1) crown(50, 24, 46, WH, K);
         else { SHAPE(K, { 14, 34 }, { 40, 24 }, { 58, 0 }, { 60, 24 }, { 86, 34 }, { 50, 38 }); SHAPE(DK, { 42, 26 }, { 56, 5 }, { 58, 26 }); star(50, 28, 5, WH); }
+    } else if (era == BE_ERA_DEEP) {                      // the ring of a diving helmet, thrown back
+        ring(50, 47, 39, 4.5f, K); for (int i = 0; i < 7; i++) { int a = 128 + i * 21; disc(50 + wave(a + 64) * 37, 47 + wave(a) * 37, 3, K); disc(50 + wave(a + 64) * 37, 47 + wave(a) * 37, 1.3f, WH); }
     } else if (era == BE_ERA_SAIL) {
         if (trait == 0) { SHAPE(K, { 6, 34 }, { 22, 14 }, { 50, 4 }, { 78, 14 }, { 94, 34 }, { 50, 26 }); bar(10, 32, 50, 24, 2, WH); bar(90, 32, 50, 24, 2, WH); disc(50, 16, 5, WH); }
         else if (trait == 1) { oval(50, 24, 31, 13, K); oval(46, 18, 26, 12, MD); SHAPE(WH, { 72, 22 }, { 90, 4 }, { 96, 8 }, { 86, 20 }); }
@@ -774,6 +812,7 @@ int st_art_decision(const be_game_t *g)
         [BE_D_EXPLORERS] = ST_PIC_SHIP, [BE_D_GOLD_RUSH] = ST_PIC_GOLD, [BE_D_ARTIST] = ST_PIC_MASK, [BE_D_EXCHANGE] = ST_PIC_BOOK, [BE_D_TAX_REVOLT] = ST_PIC_CROWD, [BE_D_WORKS] = ST_PIC_CRANE,
         [BE_D_SETTLERS] = ST_PIC_WALKERS, [BE_D_CIRCUS] = ST_PIC_TENT, [BE_D_RELIC] = ST_PIC_MASK, [BE_D_FLOOD] = ST_PIC_FLOOD, [BE_D_SCHOOL] = ST_PIC_BOOK, [BE_D_FIRE] = ST_PIC_FIRE, [BE_D_BEAST] = ST_PIC_BEAST,
         [BE_D_HEIR] = ST_PIC_CROWN, [BE_D_BANKERS] = ST_PIC_GOLD, [BE_D_PILGRIMS] = ST_PIC_WALKERS, [BE_D_CIVIL_WAR] = ST_PIC_CROWD, [BE_D_FREEDOM] = ST_PIC_CROWD, [BE_D_REPUBLIC] = ST_PIC_BALLOT, [BE_D_RETURN] = ST_PIC_SUNRISE,
+        [BE_D_ROUTE] = ST_PIC_MARCH, [BE_D_CITY] = ST_PIC_CONQUEST, [BE_D_DEFEND] = ST_PIC_SIEGE,
     };
     static const uint8_t age[BE_AGE_COUNT] = { ST_PIC_NONE, ST_PIC_WINTER, ST_PIC_FEVER, ST_PIC_SUNRISE, ST_PIC_CARAVAN, ST_PIC_DRUM, ST_PIC_FLOOD };
     static const uint8_t echo[BE_E_COUNT] = { ST_PIC_LETTER, ST_PIC_GEARS, ST_PIC_WALKERS, ST_PIC_BOOK, ST_PIC_GOLD, ST_PIC_SPY, ST_PIC_FEVER, ST_PIC_SWORDS, ST_PIC_RINGS, ST_PIC_CROWD, ST_PIC_CROWD, ST_PIC_GEARS,
@@ -781,10 +820,12 @@ int st_art_decision(const be_game_t *g)
     static const uint8_t tale[BE_ERA_COUNT][BE_TALES] = {
         { ST_PIC_DOME, ST_PIC_COMET, ST_PIC_SPY, ST_PIC_GEARS, ST_PIC_STORM }, { ST_PIC_FLIGHT, ST_PIC_TOWER, ST_PIC_TREE, ST_PIC_SUNRISE, ST_PIC_COMET },
         { ST_PIC_LETTER, ST_PIC_TOWER, ST_PIC_CARAVAN, ST_PIC_RAID, ST_PIC_SHIP }, { ST_PIC_LETTER, ST_PIC_TREE, ST_PIC_SUNRISE, ST_PIC_TREE, ST_PIC_MINE },
+        { ST_PIC_ICE, ST_PIC_DOME, ST_PIC_DOOR, ST_PIC_TREE, ST_PIC_LIGHT },
     };
     static const uint8_t plot[BE_ERA_COUNT][BE_CHAPTERS] = {
         { ST_PIC_GEARS, ST_PIC_COMET, ST_PIC_SPY, ST_PIC_FLIGHT, ST_PIC_FLIGHT, ST_PIC_BOOK }, { ST_PIC_WALKERS, ST_PIC_COMET, ST_PIC_SPY, ST_PIC_FLIGHT, ST_PIC_FLIGHT, ST_PIC_BOOK },
         { ST_PIC_SHIP, ST_PIC_LETTER, ST_PIC_SPY, ST_PIC_FLIGHT, ST_PIC_TOWER, ST_PIC_SUNRISE }, { ST_PIC_WALKERS, ST_PIC_MINE, ST_PIC_SPY, ST_PIC_LETTER, ST_PIC_RAID, ST_PIC_SUNRISE },
+        { ST_PIC_LIGHT, ST_PIC_TREE, ST_PIC_SPY, ST_PIC_LETTER, ST_PIC_FLIGHT, ST_PIC_SUNRISE },
     };
     static const uint8_t crisis[BE_CRISIS_COUNT][6] = {      // the warning, the choice after a good and a bad start, the three ends
         { ST_PIC_NONE }, { ST_PIC_DROUGHT, ST_PIC_CARAVAN, ST_PIC_WALKERS, ST_PIC_RUIN, ST_PIC_TREE, ST_PIC_WHEAT },
@@ -797,6 +838,7 @@ int st_art_decision(const be_game_t *g)
     case BE_D_CRISIS: return crisis[g->ext5.crisis % BE_CRISIS_COUNT][be_crisis_part(g)];
     case BE_D_PLAN_DONE: return won[g->d_b % BE_AIM_COUNT];
     case BE_D_LEAGUE: return ST_PIC_TABLE;
+    case BE_D_BATTLE: { static const uint8_t wait[3] = { ST_PIC_GATE, ST_PIC_DRUM, ST_PIC_RUIN }; return wait[be_camp(g, 0)->stance % 3]; }
     case BE_D_TWISTS: return k_twist[g->d_a % BE_TW_COUNT];
     case BE_D_THRONE: return ST_PIC_THRONE;
     case BE_D_VOW: return ST_PIC_VOW;
@@ -815,7 +857,7 @@ int st_art_decision(const be_game_t *g)
 int st_art_ending(int era, int end)
 {
     static const uint8_t of[BE_END_COUNT] = { ST_PIC_RUIN, ST_PIC_DOME, ST_PIC_CROWN, ST_PIC_DOVE, ST_PIC_CRANE, ST_PIC_CARAVAN, ST_PIC_CROWN, ST_PIC_FLIGHT, ST_PIC_BALLOT };
-    if (end == BE_END_COLONY && (era == BE_ERA_SAIL || era == BE_ERA_DRAGONS)) return ST_PIC_SUNRISE;
+    if (end == BE_END_COLONY && (era == BE_ERA_SAIL || era == BE_ERA_DRAGONS || era == BE_ERA_DEEP)) return ST_PIC_SUNRISE;
     if (end == BE_END_WONDERS) return ST_PIC_FIREWORKS;
     return of[end > 0 && end < BE_END_COUNT ? end : 0];
 }

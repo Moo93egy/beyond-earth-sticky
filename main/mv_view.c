@@ -187,6 +187,7 @@ static void town_info(const be_game_t *g, mv_view_t *v, int ci, int n)
     } else {
         const be_citizen_t *p = &g->cit[v->focus];
         snprintf(v->info[0], 48, "%s%s %s, %d", p->fav ? "* " : "", p->first, g->fam[p->family].name, p->age);
+        if (strlen(v->info[0]) > 23) snprintf(v->info[0], 48, "%s%.1s. %s, %d", p->fav ? "* " : "", p->first, g->fam[p->family].name, p->age);       // a long name after a marriage
         v->info_color[0] = p->fav ? MV_C_ACCENT : MV_C_TEXT;
         if (p->title) snprintf(v->info[1], 48, "%s - %s", be_title_name(p->title), be_activity(g, v->focus));
         else snprintf(v->info[1], 48, "%s - %s", p->age < 16 ? "Child" : be_role_name(p->role), be_activity(g, v->focus));
@@ -269,12 +270,19 @@ static void build_city_menu(const be_game_t *g, mv_view_t *v, int ci)
             r = stat(v, "Win chance", "%d%%", be_attack_odds(g, ci));
             int o = be_attack_odds(g, ci);
             r->vcolor = o >= 60 ? MV_C_GOOD : o >= 40 ? MV_C_ACCENT : MV_C_BAD;
+            if (be_general(g, c->owner)[0]) snprintf(r->hint, sizeof(r->hint), "Their general, %s, is known to be %s", be_general(g, c->owner), be_general_kind(g, c->owner));
         }
         if ((g->nation[0].war >> c->owner) & 1 && c->site == BE_SITE_EARTH) {
-            r = act(v, A_ATTACK, ci, "Attack this city!");
-            r->color = MV_C_BAD;
-            snprintf(r->hint, sizeof(r->hint), "Our strength %d vs theirs %d. Costs %ld gold",
-                     be_military_strength(g, 0), be_military_strength(g, c->owner), (long)be_attack_cost(g));
+            const be_camp_t *C = be_camp(g, 0);
+            if (C->state > BE_CAMP_ASK) {
+                r = row(v, MV_ROW_STAT, C->state == BE_CAMP_SIEGE ? "Our siege of %s" : "Our army marches on %s", g->city[C->target].name);
+                snprintf(r->value, sizeof(r->value), "%d months", C->left);
+                snprintf(r->hint, sizeof(r->hint), "%ld soldiers. One campaign at a time", (long)C->men);
+            } else {
+                r = act(v, A_ATTACK, ci, "March on this city!");
+                r->color = MV_C_BAD;
+                snprintf(r->hint, sizeof(r->hint), "Half of the army goes. Our strength %d, theirs %d", be_military_strength(g, 0), be_military_strength(g, c->owner));
+            }
         }
     }
 }
@@ -637,9 +645,10 @@ static void build_families(const be_game_t *g, mv_view_t *v)
 /* ------------------------------------------------------------------ */
 /* your realm                                                          */
 /* ------------------------------------------------------------------ */
-enum { MV_MORE_PEOPLE = 0, MV_MORE_HISTORY, MV_MORE_GAME, MV_MORE_COUNT };
+enum { MV_MORE_PEOPLE = 0, MV_MORE_THIS, MV_MORE_HISTORY, MV_MORE_GAME, MV_MORE_COUNT };        // four rows, each opens a page
 static const struct { const char *name, *hint; uint8_t icon; } k_more[MV_MORE_COUNT] = {
-    { "Your people", "Families and heroes", MV_I_PERSON },
+    { "Your people", "Your house, families and heroes", MV_I_CROWN },
+    { "This world", "Its age, its danger and its stories", MV_I_STAR },
     { "History and fame", "Charts, chronicle, achievements, best runs", MV_I_CHART },
     { "The game", "Speed, settings, help, a new world", MV_I_GEAR },
 };
@@ -782,18 +791,12 @@ static void build_realm(const be_game_t *g, mv_view_t *v, int tab)
             snprintf(r->hint, sizeof(r->hint), "But a fallen people does not forget. One day its banner may fly again");
         }
     } else {
-        r = with(act(v, A_OPEN, OPEN(MV_HOUSE, 0), "Your house"), MV_I_CROWN);
-        snprintf(r->value, sizeof(r->value), ">");
-        if (g->ext7.vow) snprintf(r->hint, sizeof(r->hint), "%s, %d. The promise: %d%%", P->leader, P->leader_age, be_vow_pct(g, NULL, 0));
-        else snprintf(r->hint, sizeof(r->hint), "%s, %d, and those who come after", P->leader, P->leader_age);
-        r = with(act(v, A_OPEN, OPEN(MV_THIS, 0), "This world"), MV_I_STAR);
-        snprintf(r->value, sizeof(r->value), ">");
-        if (g->ext7.twist[0]) snprintf(r->hint, sizeof(r->hint), "%s and %s", be_twist_name(g->ext7.twist[0]), be_twist_name(g->ext7.twist[1]));
-        else snprintf(r->hint, sizeof(r->hint), "Its age, its danger and its stories");
         for (int k = 0; k < MV_MORE_COUNT; k++) {
-            r = with(act(v, A_OPEN, OPEN(MV_MORE, k), "%s", k_more[k].name), k_more[k].icon);
+            r = with(act(v, A_OPEN, k == MV_MORE_THIS ? OPEN(MV_THIS, 0) : OPEN(MV_MORE, k), "%s", k_more[k].name), k_more[k].icon);
             snprintf(r->value, sizeof(r->value), ">");
             snprintf(r->hint, sizeof(r->hint), "%s", k_more[k].hint);
+            if (k == MV_MORE_PEOPLE && g->ext7.vow) snprintf(r->hint, sizeof(r->hint), "%s, %d. The promise: %d%%", P->leader, P->leader_age, be_vow_pct(g, NULL, 0));
+            if (k == MV_MORE_THIS && g->ext7.twist[0]) snprintf(r->hint, sizeof(r->hint), "%s and %s", be_twist_name(g->ext7.twist[0]), be_twist_name(g->ext7.twist[1]));
         }
     }
 }
@@ -857,7 +860,12 @@ static void build_more(const mv_nav_t *nav, const be_game_t *g, mv_view_t *v, in
     k = k < 0 || k >= MV_MORE_COUNT ? 0 : k;
     snprintf(v->title, sizeof(v->title), "%s", k_more[k].name);
     switch (k) {
+    case MV_MORE_THIS: build_this(g, v); break;
     case MV_MORE_PEOPLE:
+        r = with(act(v, A_OPEN, OPEN(MV_HOUSE, 0), "Your house"), MV_I_CROWN);
+        snprintf(r->value, sizeof(r->value), ">");
+        if (g->ext7.vow) snprintf(r->hint, sizeof(r->hint), "%s, %d. The promise: %d%%", g->nation[0].leader, g->nation[0].leader_age, be_vow_pct(g, NULL, 0));
+        else snprintf(r->hint, sizeof(r->hint), "%s, %d, and those who come after", g->nation[0].leader, g->nation[0].leader_age);
         r = with(act(v, A_OPEN, OPEN(MV_FAMILIES, 0), "Families"), MV_I_HOUSE);
         snprintf(r->value, sizeof(r->value), ">");
         snprintf(r->hint, sizeof(r->hint), "The great houses of your realm: wealth, heirs and feuds");
@@ -1169,6 +1177,7 @@ static void build_decision(const be_game_t *g, mv_view_t *v)
     else if (d == BE_D_TRIP) snprintf(v->title, sizeof(v->title), "%s, step %d of %d", be_trip_name(g->era, g->ext6.trip), g->ext6.step + 1, be_trip_steps(g));
     else if (d == BE_D_PLACE) snprintf(v->title, sizeof(v->title), "%s", be_trip_name(g->era, g->ext6.place[g->d_a % BE_PLACES].kind));
     else if (d == BE_D_THRONE) snprintf(v->title, sizeof(v->title), "The %s crown", g->ext7.house[0] ? g->ext7.house : "old");
+    else if (d == BE_D_ROUTE || d == BE_D_BATTLE || d == BE_D_CITY || d == BE_D_DEFEND) snprintf(v->title, sizeof(v->title), d == BE_D_ROUTE ? "The march on %s" : d == BE_D_DEFEND ? "%s in danger" : d == BE_D_CITY ? "%s has fallen" : "The battle for %s", g->city[g->d_a % BE_CITIES].name);
     else snprintf(v->title, sizeof(v->title), d == BE_D_TWISTS ? "This world" : d == BE_D_VOW ? "A promise" : d == BE_D_VOW_END ? (g->d_a ? "A promise kept" : "A promise broken") : d == BE_D_VOLCANO ? "The mountain" : d == BE_D_MEMORY ? "What people tell" : d == BE_D_LOAD ? "The new rocket" : d == BE_D_ECHO ? "Years later..." : d == BE_D_AGE ? "A new age" : "A decision, ruler");
     be_decision_text(g, v->body, sizeof(v->body));
     int n = be_decision_options(g);
@@ -1222,7 +1231,7 @@ const char *mv_help_text(int s)
     case MV_DECISION:
         return "A DECISION\nThe world waits for your answer. Tap one.\n\n"
                "A crisis takes three steps. What you do in the first two decides how it ends, and what it costs.\n\n"
-               "Every ruler has a gift and a flaw. A promise lasts ten years.\n\nOn a journey the number is the chance that it goes well. It depends on who went: their trade, skill and character.";
+               "A war has three: the way, the plan and the city. Storm scattered soldiers, go around a line, starve walls.\n\nOn a journey the number is the chance that it goes well. It depends on who went: their trade, skill and character.";
     case MV_PLACE:
         return "A STRANGE PLACE\nChoose who goes. They come to it after a few months, and then you decide step by step.\n\n"
                "Everybody is good at something: bold, careful, clever, kind or strong. They can bring home gold, science and secrets. They can also be hurt, or never come back.";
@@ -1449,7 +1458,7 @@ static void activate(mv_nav_t *nav, be_game_t *g, const mv_row_t *r)
     case A_FOCUS: ok = be_act_focus(g, r->arg, &msg); say(nav, msg, ok); break;
     case A_ATTACK:
         ok = be_act_attack(g, r->arg, &msg); say(nav, msg, ok);
-        if (ok) { nav->sfx = MV_SFX_WAR; if (g->city[r->arg].owner == BE_PLAYER) pop(nav); }
+        if (ok) { nav->sfx = MV_SFX_WAR; nav->depth = 0; }       // the questions follow, and the map shows the march
         break;
     case A_DEAL: {
         int n = r->arg & 3, d = r->arg >> 2, wars = g->nation[0].war;
@@ -1479,7 +1488,7 @@ static void activate(mv_nav_t *nav, be_game_t *g, const mv_row_t *r)
         if (ok && g->launches - g->failures > up) nav->sfx = MV_SFX_LAUNCH;      // launch_fx is still there a month later
         break;
     }
-    case A_DECIDE: ok = be_act_decide(g, r->arg, &msg); say(nav, msg, ok); if (ok && (!msg || !strcmp(msg, "Done"))) nav->toast[0] = 0; break;
+    case A_DECIDE: ok = be_act_decide(g, r->arg, &msg); say(nav, msg, ok); if (ok && be_camp(g, 0)->state == BE_CAMP_MARCH && be_camp(g, 0)->left == be_camp(g, 0)->total) nav->sfx = MV_SFX_WAR; if (ok && (!msg || !strcmp(msg, "Done"))) nav->toast[0] = 0; break;
     case A_SPEED: next_speed(nav); break;
     case A_VOLUME: nav->volume = !nav->volume; nav->settings_changed = true; nav->sfx = MV_SFX_OK; break;
     case A_ASLEEP: nav->autosleep = (nav->autosleep + 1) % 3; nav->settings_changed = true; nav->sfx = MV_SFX_OK; break;

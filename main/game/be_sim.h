@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BE_SAVE_VERSION 11
+#define BE_SAVE_VERSION 12
 
 #define BE_NATIONS   4    // nation 0 is the player
 #define BE_CITIES    18   // Earth cities + Moon base + Mars base
@@ -86,6 +86,10 @@ typedef enum {
     BE_D_VOW, BE_D_VOW_END,       // a promise to choose; d_a = 1 kept, 0 broken
     BE_D_MEMORY,                  // a tale that remembers: d_a = ext7.mem
     BE_D_VOLCANO,                 // d_a = the city, d_b = 0 smoke, 1 it has burst
+    BE_D_ROUTE,                   // a war of ours: which way? d_a = the city
+    BE_D_BATTLE,                  // in front of the city: which plan?
+    BE_D_CITY,                    // we took it: what becomes of it? d_a = the city, d_b = whose it was
+    BE_D_DEFEND,                  // their army stands before a city of ours: d_a = the city, d_b = who
     BE_D_COUNT
 } be_decision_t;
 
@@ -319,9 +323,9 @@ typedef struct {
 // The ruler and the heirs, twists of the world, promises, deeds that people remember, scars on the map.
 #define BE_TRAITS 9               // 0 and eight gifts; 0 and eight flaws
 typedef enum { BE_TW_NONE = 0, BE_TW_ORE, BE_TW_MOONS, BE_TW_UNDYING, BE_TW_VOLCANO, BE_TW_SOIL, BE_TW_RUINS, BE_TW_ROADS, BE_TW_LONG, BE_TW_WILD, BE_TW_PROUD, BE_TW_STARS, BE_TW_BROTHERS, BE_TW_COUNT } be_twist_t;
-typedef enum { BE_DE_NONE = 0, BE_DE_TOOK, BE_DE_LOST, BE_DE_KEPT, BE_DE_BROKEN, BE_DE_RULER, BE_DE_HERO, BE_DE_WAR, BE_DE_BUILT, BE_DE_FALL, BE_DE_RUIN, BE_DE_COUNT } be_deed_kind_t;
+typedef enum { BE_DE_NONE = 0, BE_DE_TOOK, BE_DE_LOST, BE_DE_KEPT, BE_DE_BROKEN, BE_DE_RULER, BE_DE_HERO, BE_DE_WAR, BE_DE_BUILT, BE_DE_FALL, BE_DE_RUIN, BE_DE_TRAITOR, BE_DE_COUNT } be_deed_kind_t;
 typedef enum { BE_SC_NONE = 0, BE_SC_BURNT, BE_SC_RUIN, BE_SC_CRATER, BE_SC_VOLCANO, BE_SC_COUNT } be_scar_kind_t;
-#define BE_MEMORIES 66            // tales that remember
+#define BE_MEMORIES 72            // tales that remember
 #define BE_DEEDS 12
 #define BE_SCARS 16
 typedef struct { char name[10]; uint8_t age, gift, flaw, from; } be_heir_t;                    // from = citizen + 1, or 0: of the family
@@ -347,6 +351,24 @@ typedef struct {
     uint16_t peace;                       // months without a war
     uint8_t reserve[40];
 } be_ext7_t;
+
+// An army on its way, or before the walls. camp[0] is ours, camp[1] comes for one of our cities. The soldiers are not in nation.army.
+typedef enum { BE_CAMP_NONE = 0, BE_CAMP_ASK, BE_CAMP_MARCH, BE_CAMP_THERE, BE_CAMP_SIEGE } be_camp_state_t;
+typedef struct {
+    int32_t men;
+    uint8_t state, nation, target, from;  // be_camp_state_t; whose army; cities
+    uint8_t owner, lead, route, stance;   // whose city it was; citizen + 1; 1 = the long way; how they wait for us: 0 walls, 1 in line, 2 hidden
+    uint8_t left, total, pad[2];          // months of the march or the siege
+} be_camp_t;
+// added in save v12
+typedef struct {
+    be_camp_t camp[2];
+    char general[BE_NATIONS][10];         // of the rivals
+    uint8_t kind[BE_NATIONS];             // 0 careful, 1 bold, 2 clever
+    uint8_t hero, wins;                   // our general (citizen + 1) and the battles won
+    uint16_t quiet;                       // g->months: until then nobody comes with a question that can wait
+    uint8_t reserve[40];
+} be_ext8_t;
 
 typedef struct {
     uint32_t magic;
@@ -403,6 +425,7 @@ typedef struct {
     be_ext5_t ext5;               // added in save v9: difficulty, plans of the rivals, league, crises
     be_ext6_t ext6;               // added in save v10: journeys
     be_ext7_t ext7;               // added in save v11: rulers, twists, promises, memories, scars
+    be_ext8_t ext8;               // added in save v12: armies on the march, generals, quiet months
     uint32_t checksum;
 } be_game_t;
 
@@ -421,7 +444,7 @@ void be_init(be_game_t *g, uint32_t seed);   // Space Age, continents, mixed riv
 void be_init_world(be_game_t *g, uint32_t seed, int era, int map_kind, int rival_kind);
 
 // ---------- worlds: eras, maps, rivals (be_era.c) ----------
-typedef enum { BE_ERA_SPACE = 0, BE_ERA_DRAGONS, BE_ERA_SAIL, BE_ERA_FALL, BE_ERA_COUNT } be_era_t;
+typedef enum { BE_ERA_SPACE = 0, BE_ERA_DRAGONS, BE_ERA_SAIL, BE_ERA_FALL, BE_ERA_DEEP, BE_ERA_COUNT } be_era_t;
 typedef enum { BE_MAPK_CONTINENTS = 0, BE_MAPK_ISLANDS, BE_MAPK_PANGAEA, BE_MAPK_FROZEN, BE_MAPK_COUNT } be_map_kind_t;
 typedef enum { BE_RIV_MIXED = 0, BE_RIV_WARLORDS, BE_RIV_MERCHANTS, BE_RIV_SCHOLARS, BE_RIV_COUNT } be_rival_kind_t;
 const char *be_era_name(int era);
@@ -542,6 +565,10 @@ int be_settlers(const be_game_t *g, int ci, int *from_earth, int *born_here); //
 // ---------- invading and personal decisions ----------
 // our chance to take city ci with half the army: about 0..100 (50 = even fight)
 int be_attack_odds(const be_game_t *g, int ci);
+const be_camp_t *be_camp(const be_game_t *g, int k);                    // 0 ours, 1 theirs; state 0: none
+const char *be_general(const be_game_t *g, int nation);
+const char *be_general_kind(const be_game_t *g, int nation);
+int be_war_leader(const be_game_t *g);                                  // citizen, or -1
 int32_t be_city_garrison(const be_game_t *g, int ci);
 int32_t be_attack_cost(const be_game_t *g);              // gold for supplies, paid per offensive
 int32_t be_recruit_gold(const be_game_t *g);
