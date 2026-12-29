@@ -1,6 +1,7 @@
 # Launcher catalog request
 
-Posted as https://github.com/bmorcelli/Launcher/issues/531. For a new version, edit that issue after the release exists.
+Posted as https://github.com/bmorcelli/Launcher/issues/531 and done: the game is in the catalog. New versions need no request,
+see [README.md](README.md). Kept as the record of the text.
 
 Title: `Catalog request: Beyond Earth for the reTerminal Sticky`
 

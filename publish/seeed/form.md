@@ -2,8 +2,7 @@
 
 Form: https://www.seeedstudio.com/sticky/playground/firmware/ , "Submit with the form". Read on 2026-12-26.
 
-0.2.0 was sent as a new project on 2026-12-27 and was not listed yet that day. Once Beyond Earth is on the Playground, send
-a new version as "Update an existing project", "Update a .bin project": it asks only for the project, version, image,
+0.2.0 was sent as a new project on 2026-12-27 and is on the Playground (seen 2026-12-29). Send a new version as "Update an existing project", "Update a .bin project": it asks only for the project, version, image,
 notes, channel, name and email. Don't send a second new project.
 
 | Field | Enter |

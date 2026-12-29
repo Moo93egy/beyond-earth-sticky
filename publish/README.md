@@ -29,6 +29,6 @@ route is closing, so `seeed/firmware.json` is only kept as the record of the tex
 Without a catalog: copy the merged image to the SD card, or upload it on the Launcher's web page, and install it there.
 Since 0.2.1 waking goes straight back to the game. With 0.2.0, turn "DeepSleep starts Launcher" off in the Launcher.
 
-Catalog: ask in an issue, ready in [launcher-issue.md](launcher-issue.md), or publish on M5Burner. The link to the image
-only works once the GitHub release exists. Asked in https://github.com/bmorcelli/Launcher/issues/531: update that issue
-for a new version instead of opening another.
+Catalog: listed since 0.2.1 (https://github.com/bmorcelli/Launcher/issues/531). A new version needs no request: the
+maintainer's server looks for new GitHub releases every 15 minutes and goes by the file name, so keep
+`beyond-earth-sticky-<version>.bin`. Never replace the file of a published release, make a new one (issue 525 there).
