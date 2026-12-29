@@ -616,7 +616,9 @@ static bool tale_answer(be_game_t *g, int opt, const char **msg)
     case X_TRAITOR:                                  // often they stay, and sometimes they go over to a rival
         g->ext8.wins = 0;
         if (c && n && rnd(g, 100) < 60) {
-            snprintf(g->ext8.general[n], sizeof(g->ext8.general[n]), "%s", c->first);
+            char name[sizeof(g->ext8.general[n])];
+            snprintf(name, sizeof(name), "%s", c->first);
+            memcpy(g->ext8.general[n], name, sizeof(name));
             g->ext8.kind[n] = 1;
             g->nation[n].army += g->nation[n].army / 10;
             be_log(g, BE_LOG_BAD, "%s goes over to %s", c->first, g->nation[n].name);
