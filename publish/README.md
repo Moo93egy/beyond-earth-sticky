@@ -17,6 +17,8 @@ Before either route: try the image on a real Sticky, take a photo of the game ru
 0.2.1, 2026-12-27: installed from the Launcher; the owner reported that sleep, waking and the way back to the Launcher
 work as intended.
 
+0.6.0, 2026-12-29: tested on a PC only so far. The device list above still has to be gone through with it.
+
 ## Seeed's Sticky Playground
 
 Use the website form; every field is written out in [seeed/form.md](seeed/form.md). Seeed's registry says its pull request
