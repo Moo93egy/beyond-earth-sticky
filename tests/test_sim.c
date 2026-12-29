@@ -385,12 +385,69 @@ int main(void)
             CHECK(be_end_name(era, e)[0] && be_end_how(e)[0] && strlen(be_end_text(&g, e, t, sizeof(t))) > 40 && be_end_progress(&g, e, n2, sizeof(n2)) >= 0);
         }
     }
+    // danger: worlds that fight back
+    {
+        const char *msg;
+        int taken = 0, crises = 0, fell = 0;
+        for (uint32_t k = 0; k < 16; k++) {
+            be_init_world(&g, 500 + k, k % BE_ERA_COUNT, k % 3, k % BE_RIV_COUNT); be_set_difficulty(&g, 1 + k % 2);
+            for (int i = 1; i < BE_NATIONS; i++) { CHECK(be_aim(&g, i) && !be_aim_known(&g, i)); for (int j = 1; j < i; j++) CHECK(g.ext5.aim[i] != g.ext5.aim[j]); }
+            play(&g, 500 + k, 90, k % 3);
+            for (int i = 1; i < BE_AIM_COUNT; i++) taken += g.ext5.taker[i] != 0;
+            crises += g.ext5.crisis_n; fell += g.game_over;
+        }
+        printf("danger: %d endings lost to rivals, %d crises, %d realms fell\n", taken, crises, fell);
+        CHECK(taken > 3 && crises > 40 && fell > 0 && fell < 14);
+        // every part of every crisis: the words fit, and there is always an answer for the poor
+        be_init_world(&g, 9, 0, 0, 0); be_set_difficulty(&g, BE_DIFF_HARD);
+        char t[220];
+        for (int c = 1; c < BE_CRISIS_COUNT; c++) for (int p = 0; p < 6; p++) for (int o = 0; o < 2; o++) {
+            h = g; h.decision = BE_D_CRISIS; h.nation[0].gold = o ? 0 : 5000;
+            h.ext5.crisis = (uint8_t)c; h.ext5.crisis_step = p == 0 ? 0 : p < 3 ? 1 : 2; h.ext5.crisis_good = p == 1 ? 1 : p > 3 ? (uint8_t)(p - 3) : 0;
+            CHECK(be_crisis_part(&h) == p);
+            be_decision_text(&h, t, sizeof(t));
+            CHECK(strlen(t) > 40 && strlen(t) < 200 && strlen(be_decision_option(&h, 0)) < 44 && strlen(be_decision_option(&h, 1)) < 34 && !strchr(be_decision_option(&h, 1), '%'));
+            CHECK(be_act_decide(&h, o, &msg) && !h.decision && strlen(msg) < 40);
+            CHECK(p < 3 ? h.ext5.crisis_step > 0 : !h.ext5.crisis && h.ext5.crisis_n == 1);
+        }
+        // a revolt that ends badly: the city goes
+        h = g; h.decision = BE_D_CRISIS; h.ext5.crisis = BE_CRISIS_REVOLT; h.ext5.crisis_step = 2; h.ext5.crisis_city = 4;
+        CHECK(be_act_decide(&h, 0, &msg) && h.city[4].owner != BE_PLAYER && g.city[4].owner == BE_PLAYER);
+        // an unhappy city leaves by itself, after a warning
+        h = g; for (int i = 0; i < 30 && h.city[4].owner == BE_PLAYER; i++) { h.city[4].happy = 5; h.ext5.crisis_due = 9999; h.decision = 0; be_step(&h); if (i == 8) CHECK(be_leaving_city(&h) == 4); }
+        CHECK(h.city[4].owner != BE_PLAYER);
+        // plans: find out, sabotage, wait, join, and what it means to be first or second
+        g.nation[0].gold = 9000; g.nation[2].rel[0] = 60; g.ext5.aim[2] = BE_AIM_STARS; g.ext5.aim[1] = BE_AIM_TRADE; g.ext5.aim[3] = BE_AIM_WORKS; g.ext5.pts[2] = 15000;
+        be_deal_info_t o;
+        for (int d = BE_X_PARTNER; d < BE_X_DEALS; d++) { be_deal_info(&g, 2, d, &o); CHECK(!o.here && be_deal_group(d) == BE_G_PLAN); }
+        CHECK(be_act_deal(&g, 2, BE_X_FIND, &msg) && be_aim_known(&g, 2) && be_aim_pct(&g, 2) == 50 && !be_act_deal(&g, 2, BE_X_SABOTAGE, &msg));
+        g.ext5.plan_cd[2] = 0; CHECK(be_act_deal(&g, 2, BE_X_SABOTAGE, &msg));
+        g.ext5.plan_cd[2] = 0; g.nation[2].rel[0] = 60; g.nation[2].war = g.nation[0].war = 0; CHECK(be_act_deal(&g, 2, BE_X_WAIT, &msg) && g.ext5.pause[2] >= 48);
+        for (int joined = 0; joined < 2; joined++) {
+            h = g; h.ext5.pause[2] = 0; h.ext5.pts[2] = 29990; h.ext5.near = 4; h.ext5.crisis_due = 9999; h.decision = 0;
+            if (joined) CHECK(be_act_deal(&h, 2, BE_X_PARTNER, &msg));
+            be_step(&h);
+            CHECK(be_end_taker(&h, BE_END_STARS) == 2 && be_end_done(&h, BE_END_STARS) == joined && (h.decision == BE_D_PLAN_DONE) == !joined);
+            h.achievements |= BE_ACH_ALL_TECH | BE_ACH_INDEPENDENT; h.nation[0].metal = h.nation[0].fuel = 9999; h.nation[0].science = 20000;
+            CHECK(!be_act_ship(&h, &msg));
+        }
+        // the coalition: it forms against a giant, marches, and falls apart when we win one of them
+        h = g; h.decision = BE_D_LEAGUE; h.d_a = 1; h.d_b = 10; h.nation[1].rel[0] = h.nation[3].rel[0] = 0;
+        CHECK(be_act_decide(&h, 1, &msg) && be_in_league(&h, 1) && !be_in_league(&h, 2) && (h.nation[1].ally >> 3 & 1));
+        h.nation[0].army = 500; h.nation[1].army = h.nation[3].army = 900; for (int i = 0; i < BE_CITIES; i++) if (h.city[i].used && !h.city[i].owner) h.city[i].pop *= 5;
+        int marched = 0; for (int i = 0; i < 200 && !marched; i++) { h.decision = 0; h.ext5.crisis_due = 9999; be_step(&h); marched = (h.nation[0].war & 10) == 10; }
+        CHECK(marched && h.ext5.league_war);
+        h.nation[1].rel[0] = 50; h.decision = 0; be_step(&h); CHECK(!be_in_league(&h, 1));
+        // success costs
+        int32_t gov, thief; g.nation[0].gold = 9000; be_realm_costs(&g, &gov, &thief); CHECK(gov > 0 && thief > 200);
+        g.ext5.diff = 0; be_realm_costs(&g, &gov, &thief); CHECK(!gov && !thief);
+    }
     // the last two chapters of the story
     for (int e = 0; e < BE_ERA_COUNT; e++) for (int f = 0; f < 32; f++) for (int c = 4; c < BE_CHAPTERS; c++) {
         const be_tale_ch_t *x = be_plot_end(e, c, f);
         CHECK(x && strlen(x->text) > 20 && strlen(x->text) < 120 && !strchr(x->text, '%') && strlen(x->opt[0]) < 34 && strlen(x->opt[1]) < 34);
     }
-    printf("questions asked:"); for (int i = 1; i < BE_D_COUNT; i++) { printf(" %d:%d", i, s_seen[i]); if (i != BE_D_TAX_REVOLT && i != BE_D_WORKS && i != BE_D_FREEDOM) CHECK(s_seen[i] > 0); }
+    printf("questions asked:"); for (int i = 1; i < BE_D_COUNT; i++) { printf(" %d:%d", i, s_seen[i]); if (i != BE_D_TAX_REVOLT && i != BE_D_WORKS && i != BE_D_FREEDOM && i != BE_D_LEAGUE) CHECK(s_seen[i] > 0); }
     printf("\nages:"); for (int i = 1; i < BE_AGE_COUNT; i++) { printf(" %d", s_ages[i]); CHECK(s_ages[i] > 0); }
     printf("\nechoes:"); for (int i = 1; i < BE_E_COUNT; i++) printf(" %d", s_echo[i]);
     printf("\nendings:"); for (int i = 1; i < BE_END_COUNT; i++) printf(" %d", s_ends[i]);

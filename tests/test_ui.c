@@ -140,6 +140,7 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
     st_app_start(false, seed, s_now);
     st_nav.depth = 0;
     be_init_world(&st_game, seed, era, (int)(seed % BE_MAPK_COUNT), 0);
+    if (months < 500) be_set_difficulty(&st_game, era % 2 ? BE_DIFF_HARD : BE_DIFF_FAIR);        // the long ones stay calm: they shall reach Mars
     play(months, months > 500);
     if (st_game.game_over) printf("  (world %d fell in %d)\n", era, st_game.year);
     st_nav.help_seen = ~0u;
@@ -175,7 +176,34 @@ static void walk(int era, uint32_t seed, int months)     // every screen of one 
         { MV_RESEARCH, "research" }, { MV_LAWS, "laws" }, { MV_FAMILIES, "families" }, { MV_HEROES, "heroes" }, { MV_SETTINGS, "settings" },
         { MV_WAYS, "ways" }, { MV_HELP, "help" }, { MV_RUNS, "runs" }, { MV_CONFIRM_NEW, "new" } };
     for (size_t k = 0; k < sizeof(more) / sizeof(more[0]); k++) { open_screen(more[k].scr, 0); all_pages(N(more[k].name)); }
-    for (int d = 1; d < BE_D_COUNT; d++)
+    for (int k = 0; k < 4; k++) { open_screen(MV_MORE, k); snprintf(t, sizeof(t), "e%d-more%d", era, k); all_pages(t); }
+    {                                                    // danger: every plan, known and secret, every crisis, the coalition
+        be_ext5_t keep = st_game.ext5;
+        be_ext5_t *X = &st_game.ext5;
+        X->diff = BE_DIFF_HARD;
+        for (int i = 1; i < BE_NATIONS; i++) { st_game.nation[i].alive = 1; st_game.nation[0].war = st_game.nation[i].war = 0; X->aim[i] = (uint8_t)i; X->pts[i] = (uint16_t)(9000 * i); }
+        for (int known = 0; known < 2; known++) {
+            X->known = known ? 14 : 0; X->league = known ? 12 : 0;
+            snprintf(t, sizeof(t), "e%d-plans%d", era, known); open_screen(MV_REALM, 2); shot(t);
+            for (int i = 1; i < BE_NATIONS; i++) { open_screen(MV_RIVAL, i); snprintf(t, sizeof(t), "e%d-rival%d-plan%d", era, i, known); shot(t); open_screen(MV_DEAL, i | BE_G_PLAN << 2); snprintf(t, sizeof(t), "e%d-plan%d-%d", era, i, known); all_pages(t); }
+        }
+        open_screen(MV_WAYS, 0); snprintf(t, sizeof(t), "e%d-ways-plans", era); shot(t);
+        X->taker[1] = 2; snprintf(t, sizeof(t), "e%d-ways-closed", era); shot(t);
+        open_screen(MV_REALM, 0); X->pts[1] = 27000; snprintf(t, sizeof(t), "e%d-goal-urgent", era); shot(t);
+        st_nav.depth = 0;
+        for (int d = BE_D_RUMOUR; d <= BE_D_PLAN_DONE; d++) for (int a = 1; a < BE_AIM_COUNT; a++) {
+            st_game.decision = (uint8_t)d; st_game.d_a = (uint8_t)a; st_game.d_b = (uint8_t)a;
+            snprintf(t, sizeof(t), "e%d-peril%d-%d", era, d, a); look(t); check_targets(t); picture(t, false);
+        }
+        st_game.decision = BE_D_LEAGUE; st_game.d_a = 2; st_game.d_b = 12; snprintf(t, sizeof(t), "e%d-league", era); shot(t);
+        st_game.decision = BE_D_CRISIS;
+        for (int k = 1; k < BE_CRISIS_COUNT; k++) for (int p = 0; p < 6; p++) {
+            X->crisis = (uint8_t)k; X->crisis_step = p == 0 ? 0 : p < 3 ? 1 : 2; X->crisis_good = p == 1 ? 1 : p > 3 ? (uint8_t)(p - 3) : 0; X->crisis_city = 0;
+            snprintf(t, sizeof(t), "e%d-crisis%d-%d", era, k, p); look(t); check_targets(t); picture(t, false);
+        }
+        st_game.decision = 0; st_game.ext5 = keep;
+    }
+    for (int d = 1; d < BE_D_RUMOUR; d++)
         for (int a = 0; a < (d == BE_D_AGE ? BE_AGE_COUNT : d == BE_D_PLOT ? BE_CHAPTERS : d >= BE_D_LOAN_DUE && d <= BE_D_FREEDOM ? BE_NATIONS : 1); a++) {     // all questions
         st_nav.depth = 0;
         st_game.decision = (uint8_t)d;
@@ -379,16 +407,16 @@ static void liftoff(void)
     CHECK(flown == 3);
 }
 
-static void every_screen(void)
+static void every_screen(int from, int to)               // the eras from .. to - 1, so that the test can run in parts
 {
     s_launched = true;
     const char *dir = s_dir;
     /* every screen of all four eras, young and old worlds */
-    for (int era = 0; era < BE_ERA_COUNT; era++) { s_dir = era < 2 ? dir : NULL; walk(era, 5 + (uint32_t)era * 7, 700); }
+    for (int era = from; era < to; era++) { s_dir = era < 2 ? dir : NULL; walk(era, 5 + (uint32_t)era * 7, 700); }
     s_dir = NULL;
-    for (int era = 0; era < BE_ERA_COUNT; era++) { walk(era, 105 + (uint32_t)era, 120); walk(era, 205 + (uint32_t)era, 1500); }
+    for (int era = from; era < to; era++) { walk(era, 105 + (uint32_t)era, 120); walk(era, 205 + (uint32_t)era, 1500); }
     s_dir = dir;
-    CHECK(colonies >= 8);
+    CHECK(colonies >= 2 * (to - from));
     st_nav.depth = 0; st_game.game_over = 0; st_game.ext.ended = 1; st_game.ext2.ending = 1; mv_check_run(&st_nav, &st_game); shot("ending");
     st_game.ext.ended = 2; st_game.game_over = 1; st_game.ext4.lost_to = 2; st_game.ext2.won = 5; mv_check_run(&st_nav, &st_game); shot("gameover");
 }
@@ -427,7 +455,7 @@ static void random_player(void)
     CHECK(seen > 15 && screens[MV_DEAL] + screens[MV_RIVAL] + screens[MV_REALM] > 0);
 }
 
-// what: play, screens, random; then a directory for the pictures
+// what: play, screens, screens0 .. screens3 (one era), random; then a directory for the pictures
 int main(int argc, char **argv)
 {
     const char *what = argc > 1 ? argv[1] : "play";
@@ -435,7 +463,7 @@ int main(int argc, char **argv)
     st_canvas_use(s_px);
     st_scene_init(s_work, s_a, s_b, s_base, s_town, s_shore);
     if (!strcmp(what, "play")) { first_minutes(); liftoff(); }
-    else if (!strcmp(what, "screens")) every_screen();
+    else if (!strncmp(what, "screens", 7)) every_screen(what[7] ? what[7] - '0' : 0, what[7] ? what[7] - '0' + 1 : BE_ERA_COUNT);
     else random_player();
     if (fails) printf("%d problems\n", fails);
     else printf("ui tests passed: %s\n", what);

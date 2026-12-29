@@ -33,6 +33,16 @@ const char *rival_option(const be_game_t *g, int opt);                 // NULL: 
 bool rival_decide(be_game_t *g, int opt, const char **msg);            // false: can't pay
 bool is_rival_decision(int d);
 
+void rise_again(be_game_t *g, int n, int ci);        // a fallen nation gets a city back
+
+// be_peril.c: difficulty, plans of the rivals, league, crises
+void peril_step(be_game_t *g);
+void plan_delay(be_game_t *g, int n, int months, bool damage);
+bool peril_text(const be_game_t *g, char *buf, size_t n);
+const char *peril_option(const be_game_t *g, int opt);
+bool peril_decide(be_game_t *g, int opt, const char **msg);
+bool is_peril_decision(int d);
+
 // be_age.c: ages, more events, endings
 void ages_step(be_game_t *g);
 void ages_new(be_game_t *g, int months);             // the next age begins after about this time

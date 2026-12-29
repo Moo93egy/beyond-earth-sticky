@@ -522,7 +522,7 @@ static void ways_screen(const mv_view_t *v)                  // eight cards, a f
 
 static void choice_screen(const be_game_t *g, const mv_view_t *v)      // a decision: a picture, big words, big buttons
 {
-    int pic = st_art_decision(g), d = g->decision, face = d >= BE_D_LOAN_DUE && d <= BE_D_WEDDING && g->d_a > 0 && g->d_a < BE_NATIONS ? g->d_a : 0;
+    int pic = st_art_decision(g), d = g->decision, face = ((d >= BE_D_LOAN_DUE && d <= BE_D_WEDDING) || d == BE_D_RUMOUR || d == BE_D_PLAN_NEAR) && g->d_a > 0 && g->d_a < BE_NATIONS ? g->d_a : 0;
     int bh = 86, top = ST_H - 8 - v->n_rows * (bh + 8);
     int x = 28, h = top - HEAD_H - 16;
     if (face) { st_art_ruler(14, HEAD_H + 8, h * 8 / 9, g, face); x = 14 + h * 8 / 9 + 24; }

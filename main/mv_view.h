@@ -13,7 +13,7 @@ typedef enum {
     MV_SETTINGS, MV_HELP, MV_CONFIRM_NEW, MV_DECISION, MV_GAMEOVER, MV_ACHIEVEMENTS, MV_PERSON_DECIDE,
     MV_COLONY, MV_SETTLERS, MV_HEROES,
     MV_RESEARCH, MV_LAWS, MV_BUILD, MV_WORKS, MV_CHART, MV_FAMILIES, MV_RUNS, MV_ENDING,
-    MV_DEAL, MV_WAYS,
+    MV_DEAL, MV_WAYS, MV_MORE,
     MV_SCREEN_COUNT
 } mv_screen_t;
 
@@ -52,7 +52,7 @@ typedef struct {
     bool is_map;
     bool is_scene;       // living town view
     bool scene_menu;     // menu sheet drawn over the town scene
-    char help[360];      // help popup text, empty = closed
+    char help[420];      // help popup text, empty = closed
     int scene_city;
     int focus;           // citizen shown in the town, -1 = whole town
     int n_people;        // people we can meet in this town
@@ -117,7 +117,7 @@ typedef struct {
     bool settings_changed;
     bool world_changed;  // the player changed the world: save soon, POWER cuts the supply at once
     bool help_open;      // help popup is showing (the clock waits)
-    uint8_t new_opt[3];  // New world setup: era, map, rivals
+    uint8_t new_opt[4];  // New world setup: era, map, rivals, danger
     int16_t armed_act, armed_arg;   // drastic action waiting for its second tap, act 0 = none
     uint32_t help_seen;  // screens whose help was shown once (saved with the settings)
     mv_run_t runs[MV_RUNS_KEPT];

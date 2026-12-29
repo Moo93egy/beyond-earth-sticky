@@ -6,7 +6,7 @@
 
 enum { LOAN = 300, LOAN_BACK = 360, LOAN_YEARS = 8 };
 
-int be_deal_group(int d) { return d < BE_X_GIFT ? BE_G_ASK : d < BE_X_PACT ? BE_G_OFFER : d < BE_X_PEACE ? BE_G_TREATY : BE_G_THREAT; }
+int be_deal_group(int d) { return d < BE_X_GIFT ? BE_G_ASK : d < BE_X_PACT ? BE_G_OFFER : d < BE_X_PEACE ? BE_G_TREATY : d < BE_X_FIND ? BE_G_THREAT : BE_G_PLAN; }
 
 // our strength in percent of theirs
 static int ratio(const be_game_t *g, int n)
@@ -37,7 +37,7 @@ void be_deal_info(const be_game_t *g, int n, int deal, be_deal_info_t *o)
     const be_nation_t *P = &g->nation[0], *T = &g->nation[n];
     const be_ext4_t *X = &g->ext4;
     bool war = at_war(g, 0, n), pact = (P->pact >> n) & 1, ally = (P->ally >> n) & 1, vassal = be_is_vassal(g, n);
-    int op = T->rel[0], cd = X->cd[n][clampi(be_deal_group(deal), 0, BE_CD_COUNT - 1)], need = -101, gold = 0, enemy;
+    int aim = be_aim(g, n), op = T->rel[0], cd = aim && be_deal_group(deal) == BE_G_PLAN ? g->ext5.plan_cd[n] : X->cd[n][clampi(be_deal_group(deal), 0, BE_CD_COUNT - 1)], need = -101, gold = 0, enemy;
     bool waits = false;                              // this one has to wait for the cooldown of its group
     memset(o, 0, sizeof(*o));
     o->here = !war;
@@ -136,6 +136,27 @@ void be_deal_info(const be_game_t *g, int n, int deal, be_deal_info_t *o)
         SAY(hint, "They keep their cities and pay us gold every month");
         if (ratio(g, n) < 300) { SAY(hint, "Our army must be 3 times theirs. Now it is %d.%d times", ratio(g, n) / 100, ratio(g, n) / 10 % 10); need = 101; }
         break;
+    case BE_X_FIND:
+        o->here = aim && !be_aim_known(g, n);
+        SAY(name, "Find out their plan"); SAY(value, "60 gold"); gold = 60; waits = true;
+        SAY(hint, op >= 30 ? "A friend will tell us, for a good dinner" : "6 in 10 come home with the answer. Opinion -10 if not");
+        break;
+    case BE_X_PARTNER:
+        o->here = be_aim_known(g, n) && !war;
+        if (g->ext5.join >> n & 1) { SAY(name, "We are partners"); SAY(hint, "When they succeed we share it, if they still like us"); need = 101; break; }
+        SAY(name, "Join their plan"); SAY(value, "400 gold"); gold = 400; need = 45;
+        SAY(hint, "They work faster, and the triumph is ours too");
+        break;
+    case BE_X_WAIT:
+        o->here = be_aim_known(g, n) && !war;
+        SAY(name, "Pay them to wait"); SAY(value, "250 gold"); gold = 250; need = -10; waits = true;
+        SAY(hint, "Their plan rests for 4 years");
+        break;
+    case BE_X_SABOTAGE:
+        o->here = be_aim_known(g, n);
+        SAY(name, "Sabotage it"); SAY(value, "120 gold"); gold = 120; waits = true; o->drastic = true;
+        SAY(hint, "55 in 100 succeed: a year lost, much work undone. Or opinion -35");
+        break;
     default: o->here = false; return;
     }
     o->can = o->here;
@@ -164,7 +185,7 @@ bool be_act_deal(be_game_t *g, int n, int deal, const char **msg)
     be_deal_info(g, n, deal, &d);
     be_nation_t *P = &g->nation[0], *T = &g->nation[n];
     be_ext4_t *X = &g->ext4;
-    uint8_t *cd = &X->cd[n][clampi(be_deal_group(deal), 0, BE_CD_COUNT - 1)];
+    uint8_t *cd = be_deal_group(deal) == BE_G_PLAN ? &g->ext5.plan_cd[n] : &X->cd[n][clampi(be_deal_group(deal), 0, BE_CD_COUNT - 1)];
     if (!d.here) { *msg = "Not possible now"; return false; }
     if (!d.can) { *msg = T->rel[0] < 20 ? "They refuse" : "Not possible now"; return false; }
     int k;
@@ -265,6 +286,28 @@ bool be_act_deal(be_game_t *g, int n, int deal, const char **msg)
         add_prestige(g, 0, 40);
         be_log(g, BE_LOG_WAR, "%s bows to us and pays tribute", T->name);
         *msg = "They bow to us"; return true;
+    case BE_X_FIND:
+        P->gold -= 60; *cd = 6;
+        if (T->rel[0] < 30 && !lucky(g, 60)) { rel_add(g, n, 0, -10); *msg = "Our people learn nothing"; return true; }
+        g->ext5.known |= (uint8_t)(1u << n);
+        be_log(g, BE_LOG_INFO, "%s dreams of %s", T->name, be_aim_name(be_aim(g, n)));
+        snprintf(say, sizeof(say), "They want %s", be_aim_name(be_aim(g, n))); *msg = say; return true;
+    case BE_X_PARTNER:
+        P->gold -= 400; T->gold += 400; g->ext5.join |= (uint8_t)(1u << n); rel_add(g, n, 0, 15);
+        be_log(g, BE_LOG_GOOD, "We join %s in its plan: %s", T->name, be_aim_name(be_aim(g, n)));
+        *msg = "We are partners now"; return true;
+    case BE_X_WAIT:
+        P->gold -= 250; T->gold += 250; *cd = 60;
+        plan_delay(g, n, 48, false);
+        *msg = "They will take their time"; return true;
+    case BE_X_SABOTAGE:
+        P->gold -= 120; *cd = 18; g->ext5.join &= (uint8_t)~(1u << n);
+        if (lucky(g, 55)) { plan_delay(g, n, 12, true); be_log(g, BE_LOG_GOOD, "A fire sets back the plan of %s", T->name); *msg = "Much of their work is undone"; return true; }
+        rel_add(g, n, 0, -35);
+        be_log(g, BE_LOG_BAD, "%s catches our people at its works", T->name);
+        if (T->rel[0] < -40 && !at_war(g, 0, n) && lucky(g, 40)) { declare_war(g, n, 0); tidy(g, n); *msg = "Caught! They answer with war"; }
+        else *msg = "Our people are caught";
+        return true;
     }
     return false;
 }
@@ -281,7 +324,7 @@ static void new_ruler(be_game_t *g, int n)
     N->leader_age = (uint8_t)(25 + rnd(g, 20));
     N->leader_trait = (uint8_t)rnd(g, 3);
 }
-static void rise_again(be_game_t *g, int n, int ci)  // a fallen nation gets a city back
+void rise_again(be_game_t *g, int n, int ci)  // a fallen nation gets a city back
 {
     be_nation_t *N = &g->nation[n];
     capture_city(g, ci, n);

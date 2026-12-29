@@ -505,6 +505,34 @@ static void scene(int pic, int era)
         SHAPE(WH, { c - 26, 200 }, { c - 14, 74 }, { c + 14, 74 }, { c + 26, 200 }); for (int i = 0; i < 3; i++) SHAPE(K, { c - 17 - (float)i * 3.4f, 100 + (float)i * 34 }, { c + 17 + (float)i * 3.2f, 100 + (float)i * 34 }, { c + 18.6f + (float)i * 3.4f, 117 + (float)i * 34 }, { c - 18.6f - (float)i * 3.4f, 117 + (float)i * 34 });
         box(c - 22, 70, 44, 6, WH); box(c - 12, 46, 24, 25, WH); box(c - 8, 50, 16, 16, K); disc(c, 58, 6, WH); SHAPE(WH, { c - 18, 47 }, { c, 24 }, { c + 18, 47 });
         break;
+    case ST_PIC_TABLE:                                   // three swords on one table, around our crown
+        sky(K); disc(c, 112, 100, DK); disc(c, 112, 92, LT); ring(c, 112, 84, 2, K);
+        for (int i = 0; i < 3; i++) {
+            float a = wave(i * 85 + 64), b = -wave(i * 85), x = c + a * 84, y = 112 + b * 84, u = c + a * 36, v = 112 + b * 36;
+            bar(x, y, u, v, 9, K); bar(x, y, u, v, 5, WH);
+            bar(x - b * 13, y + a * 13, x + b * 13, y - a * 13, 7, K); bar(x, y, x + a * 24, y + b * 24, 7, K); disc(x + a * 26, y + b * 26, 6, K);
+        }
+        crown(c, 128, 44, K, K);
+        break;
+    case ST_PIC_GATE:                                    // a city that keeps its gates shut
+        sky(DK); moon(c + 78, 40, 18, DK); box(0, 92, W, 140, LT); box(0, 90, W, 4, K);
+        for (float x = -4; x < W; x += 30) { box(x, 74, 18, 18, LT); box(x, 72, 18, 3, K); box(x - 2, 74, 2, 18, K); box(x + 18, 74, 2, 18, K); }
+        for (int r = 0; r < 6; r++) for (float x = (float)(r & 1) * 18 - 6; x < W; x += 36) { box(x, 108 + (float)r * 19, 22, 1.8f, K); }
+        disc(c, 128, 56, K); box(c - 56, 128, 112, 100, K); disc(c, 128, 49, MD); box(c - 49, 128, 98, 100, MD);
+        for (int i = -3; i <= 3; i++) box(c + (float)i * 15 - 1, 80, 2, 150, K);
+        box(c - 60, 140, 120, 11, K); box(c - 58, 142, 116, 7, WH); box(c - 60, 176, 120, 11, K); box(c - 58, 178, 116, 7, WH);
+        box(c - 16, 152, 32, 22, K); box(c - 13, 154, 26, 18, WH); bar(c - 8, 157, c + 8, 169, 3, K); bar(c + 8, 157, c - 8, 169, 3, K);
+        box(0, 214, W, 14, K);
+        break;
+    case ST_PIC_WHEAT:
+        sky(WH); sun(c, 74, 40, 22, K); disc(c, 74, 34, LT); hills(150, 10, 5, MD);
+        for (int i = 0; (float)i * 21 < W + 20; i++) {
+            float x = (float)i * 21 - 4, h = 84 + dice(i, 121) * 34, lean = dice(i, 122) * 16 - 8, y = 228 - h;
+            bar(x, 230, x + lean, y, 2.6f, K);
+            for (int k = 0; k < 5; k++) { float gy = y + (float)k * 9, gx = x + lean * (1 - (float)k * 9 / h); oval(gx - 5, gy, 4.6f, 6, K); oval(gx + 5, gy, 4.6f, 6, K); }
+            oval(x + lean, y - 8, 4, 8, K);
+        }
+        break;
     default: sky(LT); break;
     }
 }
@@ -629,9 +657,17 @@ int st_art_decision(const be_game_t *g)
         { ST_PIC_GEARS, ST_PIC_COMET, ST_PIC_SPY, ST_PIC_FLIGHT, ST_PIC_FLIGHT, ST_PIC_BOOK }, { ST_PIC_WALKERS, ST_PIC_COMET, ST_PIC_SPY, ST_PIC_FLIGHT, ST_PIC_FLIGHT, ST_PIC_BOOK },
         { ST_PIC_SHIP, ST_PIC_LETTER, ST_PIC_SPY, ST_PIC_FLIGHT, ST_PIC_TOWER, ST_PIC_SUNRISE }, { ST_PIC_WALKERS, ST_PIC_MINE, ST_PIC_SPY, ST_PIC_LETTER, ST_PIC_RAID, ST_PIC_SUNRISE },
     };
+    static const uint8_t crisis[BE_CRISIS_COUNT][6] = {      // the warning, the choice after a good and a bad start, the three ends
+        { ST_PIC_NONE }, { ST_PIC_DROUGHT, ST_PIC_CARAVAN, ST_PIC_WALKERS, ST_PIC_RUIN, ST_PIC_TREE, ST_PIC_WHEAT },
+        { ST_PIC_FEVER, ST_PIC_GATE, ST_PIC_FIRE, ST_PIC_GATE, ST_PIC_TREE, ST_PIC_FIREWORKS }, { ST_PIC_CROWD, ST_PIC_BALLOT, ST_PIC_GATE, ST_PIC_CROWD, ST_PIC_LETTER, ST_PIC_DOVE },
+    };
+    static const uint8_t won[BE_AIM_COUNT] = { ST_PIC_LETTER, ST_PIC_FLIGHT, ST_PIC_CRANE, ST_PIC_CARAVAN };
     int era = g->era % BE_ERA_COUNT, t;
     switch (g->decision) {
     case BE_D_AGE: return age[g->d_a % BE_AGE_COUNT];
+    case BE_D_CRISIS: return crisis[g->ext5.crisis % BE_CRISIS_COUNT][be_crisis_part(g)];
+    case BE_D_PLAN_DONE: return won[g->d_b % BE_AIM_COUNT];
+    case BE_D_LEAGUE: return ST_PIC_TABLE;
     case BE_D_ECHO: return echo[g->ext.echo[g->d_a % BE_ECHOES].kind % BE_E_COUNT];
     case BE_D_PLOT: return plot[era][g->d_a % BE_CHAPTERS];
     case BE_D_TALE: t = be_tale_current(g); return t < 0 ? ST_PIC_LETTER : tale[era][t % BE_TALES];

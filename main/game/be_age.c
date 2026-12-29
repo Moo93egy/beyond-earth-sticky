@@ -384,6 +384,7 @@ int be_end_progress(const be_game_t *g, int e, char *buf, size_t n)
     char goal[48];
     buf[0] = 0;
     if (be_end_done(g, e)) { snprintf(buf, n, "reached"); return 100; }
+    if (be_end_taker(g, e)) { snprintf(buf, n, "closed"); return 0; }
     switch (e) {
     case BE_END_COLONY: { int pct, st = be_goal(g, goal, sizeof(goal), &pct); snprintf(buf, n, "%d of 5", st); return clampi(st * 20 + pct / 5, 0, 100); }
     case BE_END_CONQUEST: v = BE_NATIONS - 1 - left; of = BE_NATIONS - 1; break;
@@ -443,8 +444,8 @@ void ends_step(be_game_t *g)
     } else X->exile = 0;
     if (!cities || g->ext.ended == 1) return;
     // one at a time: the next one waits until this ending was seen
-    if (works(g) >= BE_WONDERS_WIN && !be_end_done(g, BE_END_WONDERS)) end_reached(g, BE_END_WONDERS, "Our works are the wonder of the world");
-    else if (X->trade >= BE_TRADE_WIN && !be_end_done(g, BE_END_MERCHANT)) end_reached(g, BE_END_MERCHANT, "All the roads of the world lead to us");
+    if (works(g) >= BE_WONDERS_WIN && !be_end_done(g, BE_END_WONDERS) && !be_end_taker(g, BE_END_WONDERS)) end_reached(g, BE_END_WONDERS, "Our works are the wonder of the world");
+    else if (X->trade >= BE_TRADE_WIN && !be_end_done(g, BE_END_MERCHANT) && !be_end_taker(g, BE_END_MERCHANT)) end_reached(g, BE_END_MERCHANT, "All the roads of the world lead to us");
     if (g->month) return;
     int left = be_rivals_alive(g);
     X->union_years = left >= 2 && allies(g) == left ? (uint8_t)clampi(X->union_years + 1, 0, 200) : 0;
@@ -464,6 +465,7 @@ bool be_ship_can(const be_game_t *g, const char **why)
     be_ship_cost(&c[0], &c[1], &c[2], &c[3]);
     const char *y = NULL;
     if (g->ext4.ship >= BE_SHIP_PARTS) y = "It has left. We still hear their songs";
+    else if (be_end_taker(g, BE_END_STARS)) y = "Another nation was first";
     else if (!(g->achievements & BE_ACH_ALL_TECH)) y = "First learn every science";
     else if (!(g->achievements & BE_ACH_INDEPENDENT)) y = "First the colony on Mars must live on its own";
     else if (P->gold < c[0] || P->metal < c[1] || P->fuel < c[2] || P->science < c[3]) {
@@ -476,7 +478,7 @@ bool be_ship_can(const be_game_t *g, const char **why)
 bool be_act_ship(be_game_t *g, const char **msg)
 {
     const char *why;
-    if (!be_ship_can(g, &why)) { *msg = g->ext4.ship < BE_SHIP_PARTS && (g->achievements & BE_ACH_ALL_TECH) && (g->achievements & BE_ACH_INDEPENDENT) ? "We need more for it" : "Not yet"; return false; }
+    if (!be_ship_can(g, &why)) { *msg = g->ext4.ship < BE_SHIP_PARTS && !be_end_taker(g, BE_END_STARS) && (g->achievements & BE_ACH_ALL_TECH) && (g->achievements & BE_ACH_INDEPENDENT) ? "We need more for it" : "Not yet"; return false; }
     int32_t c[4];
     be_nation_t *P = &g->nation[0];
     be_ship_cost(&c[0], &c[1], &c[2], &c[3]);

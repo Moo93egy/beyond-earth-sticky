@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BE_SAVE_VERSION 8
+#define BE_SAVE_VERSION 9
 
 #define BE_NATIONS   4    // nation 0 is the player
 #define BE_CITIES    18   // Earth cities + Moon base + Mars base
@@ -75,6 +75,9 @@ typedef enum {
     BE_D_SETTLERS, BE_D_CIRCUS, BE_D_RELIC, BE_D_FLOOD, BE_D_SCHOOL, BE_D_FIRE, BE_D_BEAST, BE_D_HEIR, BE_D_BANKERS, BE_D_PILGRIMS,
     BE_D_LOAN_DUE, BE_D_BEG, BE_D_JOIN_WAR, BE_D_WEDDING, BE_D_CIVIL_WAR, BE_D_FREEDOM,    // d_a = the rival
     BE_D_REPUBLIC, BE_D_RETURN,
+    BE_D_RUMOUR, BE_D_PLAN_NEAR, BE_D_PLAN_DONE,      // d_a = the rival, d_b = be_aim_t
+    BE_D_LEAGUE,                  // d_a = a member, d_b = bit n: nation n is in it
+    BE_D_CRISIS,                  // d_a = the city, d_b = the step
     BE_D_COUNT
 } be_decision_t;
 
@@ -261,6 +264,28 @@ typedef struct {
     uint8_t reserve[32];
 } be_ext4_t;
 
+// Danger. In a Calm world, and in every world from before v9, all of this stays 0 and nothing of it happens.
+typedef enum { BE_DIFF_CALM = 0, BE_DIFF_FAIR, BE_DIFF_HARD, BE_DIFF_COUNT } be_diff_t;
+typedef enum { BE_AIM_NONE = 0, BE_AIM_STARS, BE_AIM_WORKS, BE_AIM_TRADE, BE_AIM_COUNT } be_aim_t;     // the ending a rival works on
+typedef enum { BE_CRISIS_NONE = 0, BE_CRISIS_FAMINE, BE_CRISIS_PLAGUE, BE_CRISIS_REVOLT, BE_CRISIS_COUNT } be_crisis_t;
+// added in save v9
+typedef struct {
+    uint8_t diff;                         // be_diff_t
+    uint8_t aim[BE_NATIONS];              // be_aim_t of each rival
+    uint8_t taker[BE_AIM_COUNT];          // nation that got there first + 1
+    uint8_t known, told, near, join;      // bit n: we know the plan of n; heard whispers; were warned; are part of it
+    uint8_t pause[BE_NATIONS];            // months the plan stands still
+    uint8_t plan_cd[BE_NATIONS];          // months until we can meddle again
+    uint8_t league, league_war;           // bit n: member of the league against us; it has attacked
+    uint8_t crisis, crisis_step, crisis_good, crisis_city, crisis_last, crisis_n;
+    uint8_t neglect[BE_CITIES];           // months a city has been deeply unhappy
+    uint16_t pts[BE_NATIONS];             // progress of the plan, 30000 = done
+    uint16_t crisis_due, league_due;      // g->months
+    uint16_t pad;
+    uint32_t stolen;                      // gold lost to thieves this year
+    uint8_t reserve[60];
+} be_ext5_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version;
@@ -313,6 +338,7 @@ typedef struct {
     be_ext2_t ext2;               // added in save v6
     be_ext3_t ext3;               // added in save v7 (Sticky): history for the charts
     be_ext4_t ext4;               // added in save v8: ages, deals with rivals, more endings
+    be_ext5_t ext5;               // added in save v9: difficulty, plans of the rivals, league, crises
     uint32_t checksum;
 } be_game_t;
 
@@ -362,7 +388,7 @@ bool be_load(be_game_t *g, const uint8_t *buf, size_t n);
 const char *be_building_name(int b);
 const char *be_tech_name(int t);
 const char *be_tech_desc(int t);
-int be_tech_cost(int t);
+int be_tech_cost(const be_game_t *g, int t);
 bool be_tech_available(const be_game_t *g, int t);
 const char *be_law_name(int l);
 const char *be_law_desc(int l);
@@ -485,9 +511,10 @@ typedef enum {
     BE_X_GIFT, BE_X_SELL, BE_X_SHARE, BE_X_WED,
     BE_X_PACT, BE_X_ALLY, BE_X_EXPEDITION, BE_X_JOIN, BE_X_MEDIATE,
     BE_X_PEACE, BE_X_WAR, BE_X_DEMAND, BE_X_SPY, BE_X_VASSAL,
+    BE_X_FIND, BE_X_PARTNER, BE_X_WAIT, BE_X_SABOTAGE,
     BE_X_DEALS
 } be_deal_t;
-typedef enum { BE_G_ASK = 0, BE_G_OFFER, BE_G_TREATY, BE_G_THREAT, BE_G_COUNT } be_deal_group_t;
+typedef enum { BE_G_ASK = 0, BE_G_OFFER, BE_G_TREATY, BE_G_THREAT, BE_G_PLAN, BE_G_COUNT } be_deal_group_t;
 int be_deal_group(int deal);
 typedef struct {
     char name[40];               // what the button says
@@ -501,6 +528,22 @@ void be_deal_info(const be_game_t *g, int nation, int deal, be_deal_info_t *out)
 bool be_act_deal(be_game_t *g, int nation, int deal, const char **msg);
 static inline bool be_is_vassal(const be_game_t *g, int n) { return (g->ext4.vassal >> n) & 1u; }
 static inline bool be_is_wed(const be_game_t *g, int n) { return (g->ext4.wed >> n) & 1u; }
+
+// ---------- danger (be_peril.c) ----------
+const char *be_diff_name(int d);
+const char *be_diff_desc(int d);
+void be_set_difficulty(be_game_t *g, int d);         // right after be_init_world, which makes a Calm world
+void be_realm_costs(const be_game_t *g, int32_t *governors, int32_t *thieves);     // gold a month
+int be_aim(const be_game_t *g, int nation);          // be_aim_t they work on now
+bool be_aim_known(const be_game_t *g, int nation);
+int be_aim_pct(const be_game_t *g, int nation);
+const char *be_aim_name(int aim);                    // "a star ship"
+int be_end_aim(int end);                             // the aim that leads to this ending, or 0
+int be_end_taker(const be_game_t *g, int end);       // the rival who got there first, or 0: it is closed to us
+bool be_in_league(const be_game_t *g, int nation);
+const char *be_crisis_name(int kind);
+int be_crisis_part(const be_game_t *g);              // 0 the warning; 1, 2 the choice after a good or bad start; 3..5 the end, bad to good
+int be_leaving_city(const be_game_t *g);             // a city that talks about leaving us, or -1
 
 // ---------- ages and endings (be_age.c) ----------
 const char *be_age_name(int era, int age);

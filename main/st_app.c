@@ -129,6 +129,7 @@ static void after_input(int64_t now)
     case MV_CMD_SAVE: st_wants.save = true; break;
     case MV_CMD_NEW:
         be_init_world(&st_game, ((uint32_t)now * 2654435761u) ^ p_hash((uint32_t)now, st_game.map_seed, 77), st_nav.new_opt[0], st_nav.new_opt[1], st_nav.new_opt[2]);
+        be_set_difficulty(&st_game, st_nav.new_opt[3]);
         s_decision = 0;
         s_step_at = now;
         st_wants.save = true;

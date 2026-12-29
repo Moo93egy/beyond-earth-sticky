@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 (test version)
+
+A world that fights back. Older worlds load and stay Calm, as they were; choose the danger when you begin a new one.
+
+- After a launch the game goes back to the screen it was ordered from. Before, the player was left in the town after the
+  liftoff. Building a rocket soon after a launch opened the town too, and so did the star ship at its ending.
+- Danger for a new world: Calm (as before), Fair or Hard.
+- Rivals with a plan: each works in secret on a star ship, five great works or all the trade. Find out, sabotage it, pay
+  them to wait or join in. If a rival is first, that ending is closed to you.
+- A coalition of rivals against a realm that is far ahead. Gifts, weddings and alliances break it up.
+- Crises in three steps: a hungry year, a fever, songs of revolt. What you do in the first two steps decides the end.
+- Success costs: a large realm pays governors, a full treasury draws thieves, and a city that stays unhappy leaves.
+- Easier menus: the advice under Goal opens the place where you can follow it, and More has four rows instead of eight.
+
+
 ## 0.2.1
 
 Sleep, also together with bmorcelli's Launcher. Tried on a real Sticky with the Launcher installed.

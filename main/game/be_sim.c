@@ -95,7 +95,11 @@ const char *random_name(be_game_t *g) { return k_first[rnd(g, NELEM(k_first))]; 
 const char *be_building_name(int b) { return (b >= 0 && b < BE_B_COUNT) ? k_bld[b] : "?"; }
 const char *be_tech_name(int t) { return (t >= 0 && t < BE_T_COUNT) ? k_tech[t].name : "?"; }
 const char *be_tech_desc(int t) { return (t >= 0 && t < BE_T_COUNT) ? k_tech[t].desc : ""; }
-int be_tech_cost(int t) { return (t >= 0 && t < BE_T_COUNT) ? k_tech[t].cost * 7 : 0; }
+int be_tech_cost(const be_game_t *g, int t)
+{
+    static const uint8_t pct[BE_DIFF_COUNT] = { 100, 115, 165 };
+    return (t >= 0 && t < BE_T_COUNT) ? k_tech[t].cost * 7 * pct[clampi(g->ext5.diff, 0, BE_DIFF_COUNT - 1)] / 100 : 0;
+}
 const char *be_law_name(int l) { return (l >= 0 && l < BE_L_COUNT) ? k_law[l] : "?"; }
 const char *be_law_desc(int l) { return (l >= 0 && l < BE_L_COUNT) ? k_law_desc[l] : ""; }
 const char *be_role_name(int r) { return (r >= 0 && r < BE_R_COUNT) ? k_role[r] : "Child"; }
@@ -458,6 +462,10 @@ static void spaceborn(be_game_t *g, int ci)
     g->cit[k].flags |= BE_CF_SPACEBORN;
     be_log(g, BE_LOG_FAMILY, "%s %s is born on %s", g->cit[k].first, g->fam[fam].name, g->city[ci].name);
 }
+
+// when a colony on Mars counts as a world of its own
+static const struct { uint8_t people, months; } k_free[BE_DIFF_COUNT] = { { 40, 12 }, { 50, 24 }, { 100, 60 } };
+static int free_k(const be_game_t *g) { return clampi(g->ext5.diff, 0, BE_DIFF_COUNT - 1); }
 
 static void colony_step(be_game_t *g, int ci)
 {
@@ -973,7 +981,7 @@ static void diplomacy_step(be_game_t *g)
             bool at_war = (A->war >> b) & 1;
             int sa = be_military_strength(g, a), sb = be_military_strength(g, b);
             if (!at_war && !((A->ally >> b) & 1)) {
-                int thresh = (A->personality == 0 ? -35 : -60) + (g->ext4.age == BE_AGE_DRUMS ? 25 : 0);
+                int thresh = (A->personality == 0 ? -35 : -60) + (g->ext4.age == BE_AGE_DRUMS ? 25 : 0) + (g->ext5.diff == BE_DIFF_HARD && b == BE_PLAYER && g->months >= 120 ? 15 : 0);
                 if (b == BE_PLAYER && (be_is_vassal(g, a) || be_is_wed(g, a))) continue;      // bound to us
                 if (A->rel[b] < thresh && sa * 10 > sb * 12 && chance(g, g->rival_kind == BE_RIV_WARLORDS ? 70 : g->rival_kind == BE_RIV_MERCHANTS ? 15 : 40)) declare_war(g, a, b);
             } else if (at_war) {
@@ -1002,7 +1010,7 @@ static void diplomacy_step(be_game_t *g)
             int att = rnd(g, sa + sb + 1) < sa ? a : b;
             int def = att == a ? b : a;
             if (att == BE_PLAYER) continue;   // the player chooses their own offensives
-            if (def == BE_PLAYER && !chance(g, 400)) continue;   // give the player time to react
+            if (def == BE_PLAYER && !chance(g, 400 + g->ext5.diff * 125)) continue;   // give the player time to react
             int ci = random_city_of(g, def);
             if (ci >= 0 && battle(g, att, def, ci, 40) && def == BE_PLAYER && g->decision == BE_D_NONE && be_nation_cities(g, 0)) {
                 g->decision = BE_D_PEACE_OFFER; g->d_a = (uint8_t)att;   // a conqueror offers terms
@@ -1017,8 +1025,12 @@ static void diplomacy_step(be_game_t *g)
 static void ai_step(be_game_t *g, int n)
 {
     be_nation_t *N = &g->nation[n];
-    N->tech_pts += N->science;
+    static const uint8_t help[BE_DIFF_COUNT] = { 0, 3, 9 };                 // gold a month for each city
+    int d = clampi(g->ext5.diff, 0, BE_DIFF_COUNT - 1);
+    N->tech_pts += N->science * (4 + d) / 4;
     N->science = 0;
+    N->gold += help[d] * be_nation_cities(g, n);
+    N->metal += d * be_nation_cities(g, n);
     int ci = random_city_of(g, n);
     if (ci >= 0 && chance(g, 500)) {
         be_city_t *c = &g->city[ci];
@@ -1451,7 +1463,7 @@ void realm_mood(be_game_t *g, int d)
 
 const char *be_decision_text(const be_game_t *g, char *buf, size_t n)
 {
-    if (rival_text(g, buf, n) || age_text(g, buf, n)) return buf;
+    if (rival_text(g, buf, n) || age_text(g, buf, n) || peril_text(g, buf, n)) return buf;
     switch (g->decision) {
     case BE_D_DROUGHT: snprintf(buf, n, "Drought grips %s. The granaries are empty and farmers beg for help.", g->city[g->d_a].name); break;
     case BE_D_REFUGEES: snprintf(buf, n, "Refugees from %s arrive at %s asking for shelter.", g->nation[g->d_a].name, g->city[g->d_b].name); break;
@@ -1536,6 +1548,7 @@ const char *be_decision_option(const be_game_t *g, int opt)
     _Static_assert(sizeof(o) / sizeof(o[0]) == BE_D_AGE, "one pair of options per decision; the later ones live in other files");
     if (is_rival_decision(g->decision)) return rival_option(g, opt);
     if (is_age_decision(g->decision)) return age_option(g, opt);
+    if (is_peril_decision(g->decision)) return peril_option(g, opt);
     if (g->decision == BE_D_ERA_RAID) return be_raid_option(g->era, opt);
     if (g->decision == BE_D_PLOT) return g->d_a < 4 ? be_plot_option(g->era, g->d_a, g->plot_flags, opt) : be_plot_end(g->era, g->d_a, g->plot_flags)->opt[opt ? 1 : 0];
     if (g->decision == BE_D_ECHO) return echo_option(g, opt);
@@ -1559,8 +1572,8 @@ bool be_act_decide(be_game_t *g, int opt, const char **msg)
         g->decision = BE_D_NONE;
         return true;
     }
-    if (is_rival_decision(g->decision) || is_age_decision(g->decision)) {
-        if (!(is_rival_decision(g->decision) ? rival_decide : age_decide)(g, opt, msg)) return false;
+    if (is_rival_decision(g->decision) || is_age_decision(g->decision) || is_peril_decision(g->decision)) {
+        if (!(is_rival_decision(g->decision) ? rival_decide : is_age_decision(g->decision) ? age_decide : peril_decide)(g, opt, msg)) return false;
         g->decision = BE_D_NONE;
         return true;
     }
@@ -1798,7 +1811,7 @@ bool be_act_decide(be_game_t *g, int opt, const char **msg)
             if (rnd(g, 100) < win) {
                 P->prestige = (uint16_t)clampi(P->prestige + 20, 0, 60000);
                 if (g->era == BE_ERA_DRAGONS) { P->fuel += 60; be_log(g, BE_LOG_GOOD, "Our knights drive off the dragon from %s", c->name); }
-                else { P->gold += 60; be_log(g, BE_LOG_GOOD, "The pirates off %s are beaten and their gold is ours", c->name); }
+                else { P->gold += 60; be_log(g, BE_LOG_GOOD, "The pirates off %s are beaten: +60 gold", c->name); }
                 *msg = "Victory!";
             } else {
                 P->army -= P->army / 7;
@@ -1962,6 +1975,7 @@ int be_mission_chance(const be_game_t *g, int kind)
     if (kind == BE_M_MOON_CREW || kind == BE_M_MARS_CREW) c += title_skill(g, 4) / 5;
     c += g->launches / 4 > 6 ? 6 : g->launches / 4;   // experience
     if (be_has_wonder(g, BE_PLAYER, BE_W_SKYPORT)) c += 6;
+    if (g->ext5.diff) c -= g->ext5.diff == BE_DIFF_HARD ? 10 : 4;
     return clampi(c, 5, 97);
 }
 
@@ -2081,7 +2095,7 @@ static void space_step(be_game_t *g)
         if (g->city[i].used && g->city[i].site != BE_SITE_EARTH) colony_step(g, i);
     if (g->mars_city && !(g->achievements & BE_ACH_INDEPENDENT)) {
         be_city_t *c = &g->city[g->mars_city - 1];
-        if (c->pop >= 40 && c->selfsuff >= 12) {
+        if (c->pop >= k_free[free_k(g)].people && c->selfsuff >= k_free[free_k(g)].months) {
             g->achievements |= BE_ACH_INDEPENDENT;
             g->nation[0].prestige = (uint16_t)clampi(g->nation[0].prestige + 300, 0, 60000);
             be_log(g, BE_LOG_SPACE, "%s declares itself a self-sustaining world!", c->name);
@@ -2157,7 +2171,8 @@ static void works_step(be_game_t *g)
     for (int n = 0; n < BE_NATIONS; n++) {
         be_nation_t *N = &g->nation[n];
         if (!X->work[n]) {
-            if (n == BE_PLAYER || !N->alive || g->month != n || g->months < 60 || !chance(g, 70)) continue;
+            bool dream = n != BE_PLAYER && be_aim(g, n) == BE_AIM_WORKS;             // these works are their plan
+            if (n == BE_PLAYER || !N->alive || (!dream && g->month != n) || g->months < 60 || !chance(g, dream ? 160 : 70) || g->ext5.pause[n]) continue;
             int w = rnd(g, BE_W_COUNT), ci = random_city_of(g, n);
             if (ci < 0 || g->city[ci].site != BE_SITE_EARTH || X->wonder_city[w] || be_city_wonder(g, ci) >= 0 || !ntech(g, n, k_wonder[w].tech)) continue;
             bool taken = false;
@@ -2178,7 +2193,10 @@ static void works_step(be_game_t *g)
         int32_t cg, cm;
         be_wonder_cost(g, X->work[n] - 1, &cg, &cm);
         cg /= BE_WORK_MONTHS; cm /= BE_WORK_MONTHS;
-        if (n != BE_PLAYER) { if (g->months & 1) continue; cg = 0; cm = 0; }     // rivals build at half our pace
+        if (n != BE_PLAYER) {                        // rivals build at half our pace, faster if it is their plan
+            if (g->ext5.pause[n] || (be_aim(g, n) == BE_AIM_WORKS ? g->ext5.diff == BE_DIFF_FAIR && g->months % 3 == 0 : g->months & 1)) continue;
+            cg = 0; cm = 0;
+        }
         if (N->gold < cg || N->metal < cm) continue;
         N->gold -= cg; N->metal -= cm;
         if (++X->work_done[n] >= BE_WORK_MONTHS) work_done(g, n);
@@ -2420,7 +2438,7 @@ void be_step(be_game_t *g)
     }
     check_achievements(g);
     if (g->research >= 0) {
-        int cost = be_tech_cost(g->research);
+        int cost = be_tech_cost(g, g->research);
         if (g->nation[0].science >= cost) {
             g->nation[0].science -= cost;
             g->techs |= 1u << g->research;
@@ -2454,6 +2472,7 @@ void be_step(be_game_t *g)
     works_step(g);
     ages_step(g);
     rivals_step(g);
+    peril_step(g);
     random_event(g);
     story_step(g);
     tale_step(g);
@@ -2581,7 +2600,7 @@ size_t be_save(const be_game_t *g, uint8_t *buf, size_t cap)
     return sizeof(*g);
 }
 
-// Older saves have the same fields up to a later block, then the checksum. v4 ends before ext, v5 before ext2, v6 before ext3, v7 before ext4.
+// Older saves have the same fields up to a later block, then the checksum. v4 ends before ext, v5 before ext2, v6 before ext3, v7 before ext4, v8 before ext5.
 #define V4_SIZE (offsetof(be_game_t, ext) + sizeof(uint32_t))
 #define V5_SIZE (offsetof(be_game_t, ext2) + sizeof(uint32_t))
 _Static_assert(offsetof(be_game_t, ext) % 4 == 0 && offsetof(be_game_t, ext2) % 4 == 0, "old checksums sit at 4-byte offsets");
@@ -2590,7 +2609,9 @@ _Static_assert(V5_SIZE == 7656, "v5 saves were 7656 bytes: ext2 sits where their
 #define V7_SIZE (offsetof(be_game_t, ext4) + sizeof(uint32_t))
 _Static_assert(V7_SIZE == 10924, "v7 saves were 10924 bytes: ext4 sits where their checksum was");
 _Static_assert(offsetof(be_game_t, ext3) == offsetof(be_game_t, ext2) + sizeof(be_ext2_t), "a v6 checksum sat right after ext2");
-_Static_assert(offsetof(be_game_t, checksum) == offsetof(be_game_t, ext4) + sizeof(be_ext4_t), "the checksum follows ext4");
+#define V8_SIZE (offsetof(be_game_t, ext5) + sizeof(uint32_t))
+_Static_assert(V8_SIZE == 11020, "v8 saves were 11020 bytes: ext5 sits where their checksum was");
+_Static_assert(offsetof(be_game_t, checksum) == offsetof(be_game_t, ext5) + sizeof(be_ext5_t), "the checksum follows ext5");
 
 // checks a save of n bytes whose checksum is its last 4 bytes, computed with those bytes zeroed
 static bool sum_ok(const uint8_t *buf, size_t n)
@@ -2613,6 +2634,7 @@ bool be_load(be_game_t *g, const uint8_t *buf, size_t n)
     if (magic != BE_MAGIC || size != n) return false;
     size_t keep;
     if (version == BE_SAVE_VERSION && n == sizeof(*g)) keep = sizeof(*g);
+    else if (version == 8 && n == V8_SIZE) keep = offsetof(be_game_t, ext5);
     else if (version == 7 && n == V7_SIZE) keep = offsetof(be_game_t, ext4);
     else if (version == 6 && n == V6_SIZE) keep = offsetof(be_game_t, ext3);
     else if (version == 5 && n == V5_SIZE) keep = offsetof(be_game_t, ext2);
@@ -2622,9 +2644,9 @@ bool be_load(be_game_t *g, const uint8_t *buf, size_t n)
     memset(g, 0, sizeof(*g));
     memcpy(g, buf, keep);
     g->checksum = 0;
-    if (version != BE_SAVE_VERSION) {
-        g->version = BE_SAVE_VERSION;
-        g->size = (uint16_t)sizeof(*g);
+    g->version = BE_SAVE_VERSION;
+    g->size = (uint16_t)sizeof(*g);
+    if (version < 8) {
         if (version < 6 && (g->achievements & BE_ACH_INDEPENDENT)) { g->ext2.won |= 1; if (version == 4) g->ext.ended = 2; }
         // older worlds get their (further) tales and their first new age from now on
         if (version >= 6) { g->ext4.tales[0] = g->ext2.tale_order & 3; g->ext4.tales[1] = g->ext2.tale_order >> 2 & 3; }
@@ -2690,7 +2712,7 @@ bool be_act_research(be_game_t *g, int t, const char **msg)
 int be_research_progress_pct(const be_game_t *g)
 {
     if (g->research < 0) return 0;
-    int c = be_tech_cost(g->research);
+    int c = be_tech_cost(g, g->research);
     return clampi(g->nation[0].science * 100 / (c ? c : 1), 0, 100);
 }
 
@@ -3003,7 +3025,7 @@ int be_final_score(const be_game_t *g)
     }
     static const uint16_t more[BE_END_COUNT] = { 0, 0, 0, 1000, 800, 700, 900, 1500, 400 };
     for (int e = BE_END_UNION; e < BE_END_COUNT; e++) if (be_end_done(g, e)) s += more[e];
-    return s;
+    return s * (g->ext5.diff == BE_DIFF_HARD ? 160 : g->ext5.diff == BE_DIFF_FAIR ? 125 : 100) / 100;
 }
 
 const char *be_advice(const be_game_t *g, bool *urgent)
@@ -3022,7 +3044,11 @@ const char *be_advice(const be_game_t *g, bool *urgent)
     for (int n = 1; n < BE_NATIONS; n++)
         if (((g->nation[0].war >> n) & 1) && be_military_strength(g, n) > be_military_strength(g, 0))
             return "The enemy is stronger: set a city to Defense";
+    if (be_leaving_city(g) >= 0) return "A city wants to leave us! Cheer it up";
+    for (int n = 1; n < BE_NATIONS; n++)
+        if (be_aim_known(g, n) && be_aim_pct(g, n) >= 80 && !(g->ext5.join >> n & 1)) return "A rival is close to its goal: see Rivals";
     *urgent = false;
+    if (g->ext5.league && !g->ext5.league_war) return "A coalition stands against us: win one over";
     if (be_has_tech(g, BE_T_ROCKETRY) && !industry) return "Rockets need fuel: set a city to Industry";
     char l[40], h[8];
     if (be_space_next(g, l, sizeof(l), h, sizeof(h))) return "Space is ready: open Your realm";
@@ -3130,10 +3156,11 @@ int be_goal(const be_game_t *g, char *buf, size_t n, int *pct)
         for (int i = 0; i < BE_MISSIONS; i++) if (g->mis[i].used && g->mis[i].kind == BE_M_MARS_CREW) p = 90;
     } else if (!(g->achievements & BE_ACH_INDEPENDENT)) {
         st = 4;
-        snprintf(buf, n, "Mars: 40 people, on its own");
+        snprintf(buf, n, "Mars: %d people, on its own", k_free[free_k(g)].people);
         if (g->mars_city) {
             const be_city_t *c = &g->city[g->mars_city - 1];
-            p = clampi(c->selfsuff, 0, 12) * 50 / 12 + clampi(c->pop, 0, 40) * 50 / 40;
+            int pp = k_free[free_k(g)].people, mo = k_free[free_k(g)].months;
+            p = clampi(c->selfsuff, 0, mo) * 50 / mo + clampi(c->pop, 0, pp) * 50 / pp;
         }
     } else {
         st = 5;

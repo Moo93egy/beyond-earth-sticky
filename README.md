@@ -21,6 +21,8 @@ Folotoy AI Passport, the ESP-Mosaico and the CardputerZero, with new screens for
 - Ages come and go: a long winter, a fever, golden years, a trade boom, war drums, a rising sea that redraws the coast.
 - Your realm, Rivals: touch a ruler to ask for gold, food, a loan or teachers, to offer gifts or a wedding, to sign
   treaties, or to threaten, spy and make war. The number beside each group shows how much of it they would accept now.
+- Danger, chosen for each new world: Calm, Fair or Hard. Rivals follow secret plans and may win before you, unite against
+  a giant, and crises come in three steps.
 - Your realm, Goal, Ways to win: the eight endings and how far you are. The world goes on after each of them.
 - A dashed box is an order that is not possible now. War, attacks and other drastic orders ask for a second tap, and that
   tap only counts once the question is on the glass.
